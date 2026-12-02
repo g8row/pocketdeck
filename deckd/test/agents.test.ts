@@ -75,8 +75,8 @@ describe("harness normalization", () => {
         host: "devbox",
         sessionId: "oc-9",
         event: "tool_start",
-        cwd: "/home/dev/repo",
-        tool: { id: "c1", name: "edit", input: { filePath: "/home/dev/repo/index.ts" } },
+        cwd: "/srv/repo",
+        tool: { id: "c1", name: "edit", input: { filePath: "/srv/repo/index.ts" } },
       },
       "laptop",
     )!;
@@ -106,7 +106,7 @@ describe("multi-machine sessions", () => {
   beforeEach(() => __resetSessions());
 
   test("same session_id on local and remote hosts never collide and remote shows name@host", () => {
-    const k1 = onAgentEvent({ hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: "/home/me/app", prompt: "local" }, 1000, {
+    const k1 = onAgentEvent({ hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: "/tmp/app", prompt: "local" }, 1000, {
       localHost: "laptop",
     })!;
     const k2 = onAgentEvent(

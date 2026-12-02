@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install PocketDeck as a systemd user service (starts with the graphical session).
-# Replaces any legacy deckd.service / deskd.service unit if present.
+# Replaces any legacy deckd.service unit if present.
 set -eu
 
 BIN="${1:-}"
