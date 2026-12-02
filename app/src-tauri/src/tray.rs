@@ -74,19 +74,22 @@ pub fn build_tray_menu<R: Runtime>(
 
     let mut menu = MenuBuilder::new(app).item(&status_item);
 
-    if snap.claude.total > 0 || snap.claude.waiting > 0 {
-        let claude_lbl = if snap.claude.waiting > 0 {
-            format!(
-                "Claude · {} active · {} waiting",
-                snap.claude.total, snap.claude.waiting
-            )
+    let ag = snap.agent_summary();
+    if ag.total > 0 || ag.waiting > 0 {
+        let host_note = if ag.hosts.len() > 1 {
+            format!(" · {} hosts", ag.hosts.len())
         } else {
-            format!("Claude · {} active", snap.claude.total)
+            String::new()
         };
-        let claude_item = MenuItemBuilder::with_id("claude-info", claude_lbl)
+        let agent_lbl = if ag.waiting > 0 {
+            format!("Agents · {} active · {} waiting{}", ag.total, ag.waiting, host_note)
+        } else {
+            format!("Agents · {} active{}", ag.total, host_note)
+        };
+        let agent_item = MenuItemBuilder::with_id("agents-info", agent_lbl)
             .enabled(false)
             .build(app)?;
-        menu = menu.item(&claude_item);
+        menu = menu.item(&agent_item);
     }
 
     menu = menu.item(&open_item).separator();
@@ -134,7 +137,7 @@ pub fn build_tray_menu<R: Runtime>(
         }
 
         let approvals_item =
-            CheckMenuItemBuilder::with_id("ctrl:claude.approvals.toggle", "Claude Tablet Approvals")
+            CheckMenuItemBuilder::with_id("ctrl:agents.approvals.toggle", "Agent Tablet Approvals")
                 .checked(snap.approvals)
                 .build(app)?;
         menu = menu.item(&approvals_item);
@@ -166,7 +169,7 @@ pub fn build_tray_menu<R: Runtime>(
             vec![
                 "board".into(),
                 "deck".into(),
-                "claude".into(),
+                "agents".into(),
                 "usage".into(),
                 "music".into(),
                 "settings".into(),

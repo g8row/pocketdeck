@@ -13,11 +13,13 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { dirname, join } from "node:path";
 import { TranscriptTail, type AssistantEntry } from "./transcript.ts";
 import { localHostName, type AgentUsageEvent, type HarnessId } from "./harnesses.ts";
+import { CONFIG_PATH } from "../deckconfig.ts";
 import { env } from "../env.ts";
 
 const ROOT = process.env.CLAUDE_PROJECTS ?? join(process.env.HOME ?? "", ".claude/projects");
 const GEMINI_TMP = process.env.GEMINI_TMP ?? join(process.env.HOME ?? "", ".gemini/tmp");
-export const REMOTE_USAGE_PATH = env("REMOTE_USAGE") ?? join(import.meta.dir, "..", "usage-remote.jsonl");
+/** Store next to deck.config.json so compiled app-mode binaries write to the OS config dir, not /$bunfs. */
+export const REMOTE_USAGE_PATH = env("REMOTE_USAGE") ?? join(dirname(CONFIG_PATH), "usage-remote.jsonl");
 
 interface Day {
   key: string; // yyyy-mm-dd local

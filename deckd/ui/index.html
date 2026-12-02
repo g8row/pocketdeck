@@ -269,18 +269,20 @@
       </div>
 
       <div class="g-frame">
-        <div class="g-frame-head"><span>claude code hooks</span><span id="hooks-mode">~/.claude/settings.json</span></div>
-        <p class="g-sub" id="hooks-summary" style="margin-bottom:14px">checking claude code settings…</p>
-        <dl class="g-spec -plain spec-compact" style="margin-bottom:16px">
-          <dt class="g-mute">file</dt><dd class="g-mono" id="hooks-path">—</dd>
-          <dt class="g-mute">command</dt><dd class="g-mono" id="hooks-cmd">—</dd>
-        </dl>
-        <div class="g-row">
-          <button class="g-btn -sm -tonal" type="button" id="hooks-install"><svg class="g-icon"><use href="#i-check"/></svg>install hooks</button>
-          <button class="g-btn -sm" type="button" id="hooks-install-gate">install + permission gate</button>
-          <button class="g-btn -sm -ghost" type="button" id="hooks-remove">remove</button>
+        <div class="g-frame-head">
+          <span>local harnesses</span>
+          <button class="g-btn -sm -ghost" type="button" id="agents-test"><svg class="g-icon"><use href="#i-play"/></svg>send test</button>
         </div>
+        <p class="g-sub" id="hooks-summary" style="margin-bottom:12px">install hooks/plugins so local agents stream live status, replies, and token usage to the tablet.</p>
+        <div id="harness-list" class="g-form" style="gap:10px"></div>
       </div>
+    </div>
+
+    <div class="g-frame" style="margin-top:16px">
+      <div class="g-frame-head"><span>remote ssh &amp; lan machines</span><span id="remote-agent-mode">ssh :7778</span></div>
+      <p class="g-sub" style="margin-bottom:10px">forward port 7778 in <code class="g-mono">~/.ssh/config</code> to see agents running on SSH boxes, or set <code class="g-mono">DECKD_AGENT_BIND</code> + <code class="g-mono">DECKD_AGENT_TOKEN</code> for always-on Tailscale/LAN hosts.</p>
+      <pre class="g-console" id="ssh-snippet" style="min-height:0;max-height:none;padding:10px 12px;margin:0">Host my-server
+    RemoteForward 7778 127.0.0.1:7778</pre>
     </div>
   </section>
 

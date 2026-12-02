@@ -14,6 +14,7 @@
 ## Architecture
 - [boot-chain.md](architecture/boot-chain.md): LK → U-Boot → Linux/Android, eMMC layout, `tbstate`, slots, boot menu
 - [deckd/README.md](../deckd/README.md): the host daemon, its providers, protocol, settings, Deck Studio
+- [agents/README.md](agents/README.md): multi-harness & remote SSH/LAN agent setup (Claude Code, Gemini CLI, OpenCode, webhooks)
 
 ## Hardware
 - [status.md](hardware/status.md): **the live status**: what works, measurements, known issues, next steps

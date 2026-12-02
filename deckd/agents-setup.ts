@@ -15,8 +15,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import os from "node:os";
 import { dirname, join } from "node:path";
 
-export type TargetHarness = "claude" | "gemini" | "opencode";
-export const ALL_HARNESSES: readonly TargetHarness[] = ["claude", "gemini", "opencode"];
+export type TargetHarness = "claude" | "agy" | "gemini" | "opencode";
+export const ALL_HARNESSES: readonly TargetHarness[] = ["claude", "agy", "gemini", "opencode"];
 
 export const CLAUDE_EVENTS = [
   "SessionStart",
@@ -164,6 +164,22 @@ export function installLocalHarness(
     writeJsonAtomic(p, next);
     return `${p} (${CLAUDE_EVENTS.length} hooks${gate ? " + permission gate" : ""})`;
   }
+  if (harness === "agy") {
+    const p = join(home, ".gemini", "config", "hooks.json");
+    const cmd = join(hooksDir, "agy-hook.sh");
+    const cur = readJson(p) as Record<string, any>;
+    const h = { type: "command", command: cmd, timeout: 3 };
+    cur.pocketdeck = {
+      enabled: true,
+      SessionStart: [h],
+      PreInvocation: [h],
+      PostToolUse: [{ matcher: "*", hooks: [h] }],
+      PostInvocation: [h],
+      Stop: [h],
+    };
+    writeJsonAtomic(p, cur);
+    return `${p} (Antigravity 5 passive lifecycle hooks)`;
+  }
   if (harness === "gemini") {
     const p = join(home, ".gemini", "settings.json");
     const next = mergeGeminiSettings(readJson(p), {
@@ -188,6 +204,14 @@ export function uninstallLocalHarness(harness: TargetHarness, opts: { home?: str
     writeJsonAtomic(p, removeClaudeSettings(readJson(p)));
     return `removed PocketDeck hooks from ${p}`;
   }
+  if (harness === "agy") {
+    const p = join(home, ".gemini", "config", "hooks.json");
+    if (!existsSync(p)) return `${p} (not present)`;
+    const cur = readJson(p) as Record<string, any>;
+    delete cur.pocketdeck;
+    writeJsonAtomic(p, cur);
+    return `removed PocketDeck hooks from ${p}`;
+  }
   if (harness === "gemini") {
     const p = join(home, ".gemini", "settings.json");
     if (!existsSync(p)) return `${p} (not present)`;
@@ -209,10 +233,10 @@ export function parseHarnesses(arg: string | undefined): TargetHarness[] {
   const out: TargetHarness[] = [];
   for (const p of parts) {
     if (p === "all") return [...ALL_HARNESSES];
-    if (p === "claude" || p === "gemini" || p === "opencode") {
+    if (p === "claude" || p === "agy" || p === "gemini" || p === "opencode") {
       if (!out.includes(p)) out.push(p);
     } else {
-      throw new Error(`unknown harness "${p}" (choose: claude, gemini, opencode, or all)`);
+      throw new Error(`unknown harness "${p}" (choose: claude, agy, gemini, opencode, or all)`);
     }
   }
   return out.length ? out : [...ALL_HARNESSES];
@@ -235,12 +259,15 @@ async function cmdStatus() {
     }
   };
   const cl = checkJson(join(home, ".claude", "settings.json"), isPdClaudeCmd);
+  const agyPath = join(home, ".gemini", "config", "hooks.json");
+  const agyInstalled = existsSync(agyPath) && /agy-hook|pocketdeck/.test(readFileSync(agyPath, "utf8"));
   const gm = checkJson(join(home, ".gemini", "settings.json"), isPdGeminiCmd);
   const oc = existsSync(join(home, ".config", "opencode", "plugins", "pocketdeck.js"));
   const url = (process.env.POCKETDECK_URL || `http://127.0.0.1:${process.env.DECKD_HOOK_PORT || 7778}`).replace(/\/+$/, "");
 
   console.log("Local harnesses:");
   console.log(`  claude    ${cl.count > 0 ? `installed (${cl.count} events)` : "not installed"}   ~/.claude/settings.json`);
+  console.log(`  agy       ${agyInstalled ? "installed" : "not installed"}   ~/.gemini/config/hooks.json`);
   console.log(`  gemini    ${gm.count > 0 ? `installed (${gm.count} events)` : "not installed"}   ~/.gemini/settings.json`);
   console.log(`  opencode  ${oc ? "installed" : "not installed"}   ~/.config/opencode/plugins/pocketdeck.js`);
 
@@ -265,6 +292,7 @@ async function cmdInstallRemote(sshHost: string, targets: TargetHarness[], opts:
 
   const files: string[] = [];
   if (targets.includes("claude")) files.push("claude-hook.sh", "claude-gate.sh");
+  if (targets.includes("agy")) files.push("agy-hook.sh");
   if (targets.includes("gemini")) files.push("gemini-hook.sh", "gemini-gate.sh");
   if (targets.includes("opencode")) files.push("opencode-plugin.js");
   for (const f of files) {
@@ -324,6 +352,21 @@ if "claude" in targets:
     else: h.pop("PermissionRequest", None)
     s["hooks"] = h; save(p, s)
     print("  ok  claude   ->", p)
+
+if "agy" in targets:
+    p = os.path.join(home, ".gemini", "config", "hooks.json")
+    s = load(p)
+    h = {"type": "command", "command": os.path.join(base, "agy-hook.sh"), "timeout": 3}
+    s["pocketdeck"] = {
+        "enabled": True,
+        "SessionStart": [h],
+        "PreInvocation": [h],
+        "PostToolUse": [{"matcher": "*", "hooks": [h]}],
+        "PostInvocation": [h],
+        "Stop": [h],
+    }
+    save(p, s)
+    print("  ok  agy      ->", p)
 
 if "gemini" in targets:
     p = os.path.join(home, ".gemini", "settings.json")

@@ -10,7 +10,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Decision, Extra } from "../gate.ts";
 
-export type HarnessId = "claude" | "gemini" | "opencode" | "custom" | (string & {});
+export type HarnessId = "claude" | "agy" | "gemini" | "opencode" | "custom" | (string & {});
 
 export type AgentEventKind =
   | "session_start"
@@ -112,6 +112,7 @@ export function normHarness(raw: unknown, fallback: HarnessId = "custom"): Harne
   if (!s) return fallback;
   if (s === "claude-code" || s === "claudecode") return "claude";
   if (s === "gemini-cli" || s === "geminicli") return "gemini";
+  if (s === "antigravity" || s === "antigravity-cli") return "agy";
   return s;
 }
 
@@ -158,6 +159,7 @@ function parseQuestions(raw: unknown): AgentQuestion[] | undefined {
 }
 
 const GEMINI_EVENTS = new Set(["BeforeAgent", "AfterAgent", "BeforeTool", "AfterTool", "BeforeModel", "AfterModel"]);
+const AGY_EVENTS = new Set(["SessionStart", "PreInvocation", "PostInvocation", "PreToolUse", "PostToolUse", "Stop"]);
 
 /** Detect and normalize any incoming hook/webhook payload into a canonical `AgentEvent`. */
 export function normalizeAgentEvent(raw: Record<string, any>, localHost = localHostName()): AgentEvent | null {
@@ -238,8 +240,69 @@ export function normalizeAgentEvent(raw: Record<string, any>, localHost = localH
     };
   }
 
-  // 3. Gemini CLI native hook JSON (hookEventName or Gemini-specific hook_event_name)
+  // 2.5 Antigravity (agy) native hook JSON (camelCase: conversationId + hookEventName + toolCall/lastUserInput)
   const hookEv = str(raw.hookEventName ?? raw.hook_event_name);
+  const isAgy =
+    normHarness(raw.harness ?? raw._harness, "") === "agy" ||
+    (Boolean(raw.conversationId) && AGY_EVENTS.has(hookEv));
+  if (isAgy && hookEv) {
+    const sessionId = str(raw.conversationId ?? raw.sessionId ?? raw.session_id) || "agy";
+    const ws = Array.isArray(raw.workspacePaths) && typeof raw.workspacePaths[0] === "string" ? raw.workspacePaths[0] : "";
+    const cwd = str(raw.cwd) || ws || undefined;
+    const model = str(raw._model ?? raw.modelName ?? raw.model);
+    const usage = parseUsagePayload(raw._usage ?? raw.usage, model);
+    const reply = typeof raw._reply === "string" ? raw._reply : typeof raw.reply === "string" ? raw.reply : undefined;
+    const tc = raw.toolCall && typeof raw.toolCall === "object" ? raw.toolCall : null;
+    const tName = str(tc?.name ?? raw.tool_name ?? raw.toolName);
+    const tInput = (tc?.args && typeof tc.args === "object" ? tc.args : raw.tool_input) ?? {};
+    const base = {
+      harness: "agy" as const,
+      host,
+      sshHost,
+      sessionId,
+      cwd,
+      name: str(raw.name) || undefined,
+      model: model && model !== "auto" ? model : undefined,
+      reply,
+      usage,
+      transcriptPath: str(raw.transcriptPath ?? raw.transcript_path) || undefined,
+    };
+    switch (hookEv) {
+      case "SessionStart":
+        return { ...base, event: "session_start" };
+      case "PreInvocation":
+        return { ...base, event: "prompt", prompt: typeof raw.lastUserInput === "string" ? raw.lastUserInput : "" };
+      case "PreToolUse":
+        return {
+          ...base,
+          event: "tool_start",
+          tool: { id: str(tc?.id) || undefined, name: tName || "tool", input: tInput },
+        };
+      case "PostToolUse":
+        return {
+          ...base,
+          event: "tool_end",
+          tool: {
+            id: str(tc?.id) || undefined,
+            name: tName || "tool",
+            ok: !str(raw.error),
+            ...(str(raw.error) ? { error: str(raw.error) } : {}),
+          },
+        };
+      case "PostInvocation":
+        return { ...base, event: "heartbeat" };
+      case "Stop":
+        return {
+          ...base,
+          event: "turn_end",
+          ...(str(raw.error) ? { detail: str(raw.error) } : {}),
+        };
+      default:
+        return { ...base, event: "heartbeat" };
+    }
+  }
+
+  // 3. Gemini CLI native hook JSON (hookEventName or Gemini-specific hook_event_name)
   const isGemini = normHarness(raw.harness, "") === "gemini" || Boolean(raw.hookEventName) || GEMINI_EVENTS.has(hookEv);
   if (isGemini && hookEv) {
     const sessionId = str(raw.session_id ?? raw.sessionId ?? raw.session) || "gemini";
@@ -398,6 +461,7 @@ export function formatGateResponse(harness: HarnessId, d: Decision, extra?: Extr
 export interface HarnessStatus {
   installed: HarnessId[];
   claude: boolean;
+  agy: boolean;
   gemini: boolean;
   opencode: boolean;
 }
@@ -411,12 +475,14 @@ export function detectInstalledHarnesses(home = process.env.HOME ?? ""): Harness
       return false;
     }
   };
-  const claude = has(".claude/settings.json", /claude-hook\.sh|pocketdeck/);
-  const gemini = has(".gemini/settings.json", /gemini-hook\.sh|pocketdeck/);
+  const claude = has(".claude/settings.json", /claude-hook\.sh|deckd[^\n"]*hook/);
+  const agy = has(".gemini/config/hooks.json", /agy-hook|pocketdeck/);
+  const gemini = has(".gemini/settings.json", /gemini-hook\.sh|deckd[^\n"]*gemini-hook|pocketdeck/);
   const opencode = existsSync(join(home, ".config/opencode/plugins/pocketdeck.js"));
   const installed: HarnessId[] = [];
   if (claude) installed.push("claude");
+  if (agy) installed.push("agy");
   if (gemini) installed.push("gemini");
   if (opencode) installed.push("opencode");
-  return { installed, claude, gemini, opencode };
+  return { installed, claude, agy, gemini, opencode };
 }

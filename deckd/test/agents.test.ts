@@ -34,6 +34,47 @@ describe("harness normalization", () => {
     expect(ev.usage?.context).toBe(9000);
   });
 
+  test("Antigravity (agy) camelCase hooks normalize tools, prompts, replies, and usage", () => {
+    const p = normalizeAgentEvent(
+      {
+        hookEventName: "PreInvocation",
+        conversationId: "conv-42",
+        cwd: "/work/pocketdeck",
+        lastUserInput: "test agy sessions",
+        modelName: "gemini-4-neon-high",
+      },
+      "laptop",
+    )!;
+    expect(p.harness).toBe("agy");
+    expect(p.sessionId).toBe("conv-42");
+    expect(p.event).toBe("prompt");
+    expect(p.prompt).toBe("test agy sessions");
+
+    const t = normalizeAgentEvent(
+      {
+        hookEventName: "PreToolUse",
+        conversationId: "conv-42",
+        toolCall: { id: "tc-1", name: "run_command", args: { CommandLine: "bun test", toolSummary: "Run tests" } },
+      },
+      "laptop",
+    )!;
+    expect(t.event).toBe("tool_start");
+    expect(t.tool?.name).toBe("run_command");
+
+    const stop = normalizeAgentEvent(
+      {
+        hookEventName: "Stop",
+        conversationId: "conv-42",
+        _reply: "All 99 tests passed.",
+        _usage: { id: "step-10", input_tokens: 2000, output_tokens: 500, cache_read_input_tokens: 40000 },
+      },
+      "laptop",
+    )!;
+    expect(stop.event).toBe("turn_end");
+    expect(stop.reply).toBe("All 99 tests passed.");
+    expect(stop.usage?.output).toBe(500);
+  });
+
   test("Gemini CLI native hooks: BeforeAgent, BeforeTool, AfterModel, AfterAgent", () => {
     const p = normalizeAgentEvent({ hookEventName: "BeforeAgent", session_id: "g1", cwd: "/work/app", prompt: "fix tests" }, "laptop")!;
     expect(p.harness).toBe("gemini");

@@ -5,12 +5,12 @@ Lightweight native statusbar companion and visual Customizer for `deckd`, built 
 ## Features
 
 - **Native statusbar / tray icon** on Linux (StatusNotifierItem / AppIndicator) and macOS (`NSStatusItem` template icon, menu-bar-only when the Customizer window is closed).
-- **4 live icon states**: idle, tablet connected, Claude attention/waiting, and paused — driven in real time over SSE (`/api/events`) with zero polling.
+- **4 live icon states**: idle, tablet connected, Agent attention/waiting, and paused — driven in real time over SSE (`/api/events`) with zero polling.
 - **OS-adaptive quick controls** directly from the statusbar menu:
   - **Linux**: PipeWire/PulseAudio volume & mic mute, D-Bus Caffeine, KDE/GNOME Do Not Disturb & Night Light, screenshot, lock, display sleep, MPRIS play/pause.
   - **macOS**: CoreAudio volume & mic mute, built-in `caffeinate` / Caffeine.app, Focus / Do Not Disturb, Night Shift, `screencapture`, lock screen, `pmset` display sleep, Music.app play/pause.
-- **Lazy Customizer window** (PocketDeck Studio): destroyed on close so idle memory stays minimal while sitting in the status bar. Includes drag-and-drop 4×3 tile preview, visual SVG icon picker, live tablet screen mirror, one-click Claude Code hook installer, OS capability diagnostics, transport config, and live daemon log console.
-- **Standalone & self-contained**: end users do not need Bun or a repo checkout installed. Config lives in `~/.config/pocketdeck/deck.config.json` (Linux) or `~/Library/Application Support/PocketDeck/deck.config.json` (macOS).
+- **Lazy Customizer window** (PocketDeck Studio): destroyed on close so idle memory stays minimal while sitting in the status bar. Includes drag-and-drop 4×3 tile preview, visual SVG icon picker, live tablet screen mirror, one-click multi-harness installer (**Claude Code**, **Gemini CLI**, **OpenCode**) + SSH/LAN remote agent snippet, OS capability diagnostics, transport config, and live daemon log console.
+- **Standalone & self-contained**: end users do not need Bun or a repo checkout installed. Config and remote usage ledger live in `~/.config/pocketdeck/` (Linux) or `~/Library/Application Support/PocketDeck/` (macOS). Full agent harness guide: [docs/agents/README.md](../docs/agents/README.md).
 
 ## Installing
 

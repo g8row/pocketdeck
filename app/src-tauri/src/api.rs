@@ -31,6 +31,8 @@ pub struct ClaudeSummary {
     pub waiting: usize,
     #[serde(default)]
     pub pending: usize,
+    #[serde(default)]
+    pub hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -63,6 +65,8 @@ pub struct StatusSnapshot {
     pub focus: Option<FocusSummary>,
     #[serde(default)]
     pub claude: ClaudeSummary,
+    #[serde(default)]
+    pub agents: Option<ClaudeSummary>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,10 +78,15 @@ pub enum TrayState {
 }
 
 impl StatusSnapshot {
+    pub fn agent_summary(&self) -> &ClaudeSummary {
+        self.agents.as_ref().unwrap_or(&self.claude)
+    }
+
     pub fn tray_state(&self) -> TrayState {
+        let ag = self.agent_summary();
         if self.paused {
             TrayState::Paused
-        } else if self.claude.waiting > 0 || self.claude.pending > 0 {
+        } else if ag.waiting > 0 || ag.pending > 0 {
             TrayState::Attention
         } else if self.tablet {
             TrayState::Connected
@@ -287,9 +296,21 @@ mod tests {
         let snap = StatusSnapshot {
             tablet: true,
             paused: true,
-            claude: ClaudeSummary { total: 1, waiting: 1, pending: 1 },
+            claude: ClaudeSummary { total: 1, waiting: 1, pending: 1, hosts: vec![] },
             ..Default::default()
         };
         assert_eq!(snap.tray_state(), TrayState::Paused);
+    }
+
+    #[test]
+    fn prefers_agents_summary_when_present() {
+        let json = r#"{
+            "tablet": true,
+            "panes": ["board", "deck", "agents"],
+            "agents": { "total": 3, "waiting": 1, "pending": 0, "hosts": ["workstation", "buildbox"] }
+        }"#;
+        let snap: StatusSnapshot = serde_json::from_str(json).unwrap();
+        assert_eq!(snap.tray_state(), TrayState::Attention);
+        assert_eq!(snap.agent_summary().hosts.len(), 2);
     }
 }

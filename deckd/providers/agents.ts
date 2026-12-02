@@ -113,20 +113,20 @@ export function sessionKey(harness: HarnessId, host: string, rawId: string, loca
   return `${harness}:${host}:${rawId}`;
 }
 
-/** Normalize common tool names across Claude Code, Gemini CLI, and OpenCode. */
+/** Normalize common tool names across Claude Code, Antigravity (agy), Gemini CLI, and OpenCode. */
 function canonicalToolKind(tool: string): string {
   const l = tool.toLowerCase();
-  if (l === "bash" || l === "run_shell_command" || l === "shell" || l === "exec") return "bash";
+  if (l === "bash" || l === "run_shell_command" || l === "run_command" || l === "shell" || l === "exec") return "bash";
   if (l === "read" || l === "read_file" || l === "read_many_files" || l === "view_file") return "read";
   if (l === "edit" || l === "multiedit" || l === "notebookedit" || l === "replace" || l === "edit_file" || l === "patch") return "edit";
   if (l === "write" || l === "write_file" || l === "create_file") return "write";
   if (l === "grep" || l === "grep_search" || l === "search_file_content" || l === "ripgrep") return "grep";
   if (l === "glob" || l === "list_directory" || l === "find_files") return "glob";
   if (l === "webfetch" || l === "web_fetch") return "webfetch";
-  if (l === "websearch" || l === "web_search" || l === "google_web_search") return "websearch";
-  if (l === "task" || l === "agent" || l === "delegate_to_agent") return "agent";
-  if (l === "todowrite" || l === "todo_write" || l === "write_todos") return "todo";
-  if (l === "askuserquestion" || l === "ask_user") return "ask";
+  if (l === "websearch" || l === "web_search" || l === "search_web" || l === "google_web_search") return "websearch";
+  if (l === "task" || l === "agent" || l === "delegate_to_agent" || l === "invoke_subagent") return "agent";
+  if (l === "todowrite" || l === "todo_write" || l === "write_todos" || l === "update_steps") return "todo";
+  if (l === "askuserquestion" || l === "ask_user" || l === "ask_question") return "ask";
   if (l === "exitplanmode" || l === "exit_plan_mode") return "plan";
   return "";
 }
@@ -136,11 +136,11 @@ export function summarizeTool(tool: string, input: any): string {
   const i = input && typeof input === "object" ? input : {};
   switch (canonicalToolKind(tool)) {
     case "bash":
-      return clip(i.description || i.command || i.cmd, 70);
+      return clip(i.toolSummary || i.description || i.CommandLine || i.command || i.cmd, 70);
     case "read":
     case "write":
     case "edit":
-      return short(i.file_path ?? i.filePath ?? i.path ?? i.notebook_path ?? i.target_file);
+      return short(i.Path ?? i.file_path ?? i.filePath ?? i.path ?? i.notebook_path ?? i.target_file);
     case "grep":
       return clip(`/${i.pattern ?? i.query ?? ""}/${i.path ? ` in ${short(i.path)}` : ""}`, 70);
     case "glob":
@@ -169,7 +169,7 @@ export function activity(tool: string, input: any, summary: string): string {
   const i = input && typeof input === "object" ? input : {};
   switch (canonicalToolKind(tool)) {
     case "bash":
-      return cap(clip(i.description, 70)) || "Running a command";
+      return cap(clip(i.toolSummary || i.description, 70)) || "Running a command";
     case "read":
       return `Reading ${summary}`;
     case "edit":
@@ -197,7 +197,7 @@ export function activity(tool: string, input: any, summary: string): string {
 }
 
 function subLine(raw: string, tool: string, input: any, summary: string): string {
-  const cmd = input?.command ?? input?.cmd;
+  const cmd = input?.CommandLine ?? input?.command ?? input?.cmd;
   if (canonicalToolKind(raw) === "bash" && typeof cmd === "string") return `$ ${clip(cmd, 80)}`;
   return `${tool}${summary ? ` · ${summary}` : ""}`;
 }
@@ -553,7 +553,7 @@ type Held = { id: string; session: string; harness?: HarnessId; tool: string; to
 const KIND: Record<string, string> = { AskUserQuestion: "question", ExitPlanMode: "plan" };
 
 function defaultContextLimit(harness: HarnessId, ctx: number): number {
-  if (harness === "gemini") return 1_000_000;
+  if (harness === "gemini" || harness === "agy") return 1_000_000;
   return ctx > 200_000 ? 1_000_000 : 200_000;
 }
 

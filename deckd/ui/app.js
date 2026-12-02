@@ -711,55 +711,87 @@ $("c-timeout").oninput = (e) => setAgentOpt("approvalTimeoutSec", Number(e.targe
 $("c-editor").oninput = (e) => setAgentOpt("editor", e.target.value);
 $("f-minutes").oninput = (e) => { cfg.focus.minutes = Number(e.target.value) || 25; touch(); };
 
-// ---- claude hooks manager ---------------------------------------------------
+// ---- multi-harness manager (Claude Code, Gemini CLI, OpenCode) --------------
 async function loadHooks() {
   try {
-    const h = await (await api("/hooks/status")).json();
+    const h = await (await api("/agents/harnesses")).json();
+    const active = ["claude", "agy", "gemini", "opencode"].filter((k) => h[k]?.installed);
     const chip = $("hooks-chip");
     const dot = $("hooks-dot");
-    if (h.installed) {
+    if (active.length > 0) {
       chip.className = "g-chip -ok";
       dot.className = "g-dot -ok -round";
-      $("hooks-badge").textContent = h.gateInstalled ? "hooks + gate active" : "hooks active";
-    } else if (h.installedCount > 0) {
-      chip.className = "g-chip -warn";
-      dot.className = "g-dot -warn -round";
-      $("hooks-badge").textContent = `partial (${h.installedCount}/${h.totalStandard})`;
+      $("hooks-badge").textContent = active.join(" · ");
     } else {
       chip.className = "g-chip";
       dot.className = "g-dot -round";
-      $("hooks-badge").textContent = "not installed";
+      $("hooks-badge").textContent = "none installed";
     }
-    $("hooks-summary").textContent = h.installed
-      ? `claude code forwards session events to deckd${h.gateInstalled ? " and pauses permission prompts for tablet approval" : ""}.`
-      : "install hooks into ~/.claude/settings.json so the tablet shows live claude code sessions and alerts.";
-    $("hooks-path").textContent = h.path;
-    $("hooks-cmd").textContent = h.commands[0] || h.recommended.hookCmd;
-    $("hooks-mode").textContent = h.recommended.mode === "binary" ? "bundled binary" : "repo script";
+    if ($("remote-agent-mode")) {
+      $("remote-agent-mode").textContent = h.remote?.lan ? `ssh :${h.remote.sshPort} · lan ${h.remote.bind}` : `ssh :${h.remote?.sshPort || 7778}`;
+    }
+
+    const box = $("harness-list");
+    if (!box) return;
+    box.innerHTML = "";
+    const defs = [
+      { id: "claude", title: "claude code", file: "~/.claude/settings.json", st: h.claude, hasGate: true },
+      { id: "agy", title: "antigravity (agy)", file: "~/.gemini/config/hooks.json", st: h.agy, hasGate: false },
+      { id: "gemini", title: "gemini cli", file: "~/.gemini/settings.json", st: h.gemini, hasGate: true },
+      { id: "opencode", title: "opencode", file: "~/.config/opencode/plugins/pocketdeck.js", st: h.opencode, hasGate: true },
+    ];
+    for (const d of defs) {
+      const st = d.st || {};
+      const row = document.createElement("div");
+      row.className = "g-row -between";
+      row.style.gap = "10px";
+      row.style.paddingTop = "6px";
+      row.style.borderTop = "1px solid var(--g-line)";
+      const badge = st.installed ? (st.gateInstalled ? "active + gate" : "active") : st.installedCount > 0 ? `partial (${st.installedCount}/${st.totalStandard})` : "not installed";
+      const cls = st.installed ? "-ok" : st.installedCount > 0 ? "-warn" : "";
+      row.innerHTML = `
+        <div>
+          <div class="g-row" style="gap:8px"><strong>${d.title}</strong><span class="g-chip ${cls}" style="padding:1px 8px;font-size:11px">${badge}</span></div>
+          <div class="g-mono g-mute" style="font-size:11px;margin-top:2px">${st.path || d.file}</div>
+        </div>
+        <div class="g-row" style="gap:6px">
+          <button class="g-btn -sm -tonal" type="button" data-h="${d.id}" data-act="install">install</button>
+          ${d.hasGate ? `<button class="g-btn -sm" type="button" data-h="${d.id}" data-act="gate">+ gate</button>` : ""}
+          ${st.installed || st.installedCount > 0 ? `<button class="g-btn -sm -ghost" type="button" data-h="${d.id}" data-act="remove">remove</button>` : ""}
+        </div>`;
+      row.querySelectorAll("button").forEach((b) => {
+        b.onclick = async () => {
+          const harness = b.dataset.h;
+          const act = b.dataset.act;
+          try {
+            if (act === "remove") {
+              await api("/agents/uninstall", { method: "POST", body: JSON.stringify({ harness }) });
+              toast(`${harness} removed`, "warn");
+            } else {
+              await api("/agents/install", { method: "POST", body: JSON.stringify({ harness, enableGate: act === "gate" }) });
+              toast(`${harness} installed${act === "gate" ? " (+ gate)" : ""}`, "ok");
+            }
+            await loadHooks();
+          } catch (e) {
+            toast(`${harness} failed: ${e.message}`, "bad");
+          }
+        };
+      });
+      box.appendChild(row);
+    }
   } catch {}
 }
 
-$("hooks-install").onclick = async () => {
-  try {
-    await api("/hooks/install", { method: "POST", body: JSON.stringify({ enableGate: false }) });
-    await loadHooks();
-    toast("claude hooks installed", "ok");
-  } catch (e) { toast(`install failed: ${e.message}`, "bad"); }
-};
-$("hooks-install-gate").onclick = async () => {
-  try {
-    await api("/hooks/install", { method: "POST", body: JSON.stringify({ enableGate: true }) });
-    await loadHooks();
-    toast("claude hooks + permission gate installed", "ok");
-  } catch (e) { toast(`install failed: ${e.message}`, "bad"); }
-};
-$("hooks-remove").onclick = async () => {
-  try {
-    await api("/hooks/uninstall", { method: "POST" });
-    await loadHooks();
-    toast("pocketdeck hooks removed", "warn");
-  } catch (e) { toast(`remove failed: ${e.message}`, "bad"); }
-};
+if ($("agents-test")) {
+  $("agents-test").onclick = async () => {
+    try {
+      await api("/agents/test", { method: "POST", body: JSON.stringify({ harness: "custom" }) });
+      toast("sent test session to tablet", "ok");
+    } catch (e) {
+      toast(`test failed: ${e.message}`, "bad");
+    }
+  };
+}
 
 // ---- capabilities, transport, logs ------------------------------------------
 async function loadCapabilities() {

@@ -27,24 +27,18 @@ deckd keeps an `ssh -R 7777` tunnel to the tablet (`DECKD_SSH`, default `root@17
 (`deckd/deck.config.json`, git-ignored). Everything deckd provides and every setting:
 [deckd/README.md](../../deckd/README.md).
 
-## 3. Claude Code hooks (optional; the CLAUDE pane needs them)
+## 3. Coding agent hooks (optional; the AGENTS pane needs them)
 
-Merge into `~/.claude/settings.json` (absolute path to your checkout):
+Install hooks/plugins for Claude Code, Gemini CLI, or OpenCode locally or on remote SSH machines:
 
-```json
-{ "hooks": {
-  "SessionStart":     [{ "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/claude-hook.sh", "timeout": 3 }] }],
-  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/claude-hook.sh", "timeout": 3 }] }],
-  "PreToolUse":       [{ "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/claude-hook.sh", "timeout": 3 }] }],
-  "Notification":     [{ "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/claude-hook.sh", "timeout": 3 }] }],
-  "Stop":             [{ "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/claude-hook.sh", "timeout": 3 }] }],
-  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/claude-hook.sh", "timeout": 3 }] }]
-} }
+```sh
+./pd agents install claude               # or: gemini, opencode, all (add --gate for tablet approvals)
+./pd agents install-remote <ssh-host> all
+./pd agents test                         # verify end-to-end on the tablet
 ```
 
-The hook posts the event to deckd with a 1 s timeout and always exits 0. Approving permission prompts from the
-tablet (experimental): register `deckd/hooks/claude-gate.sh` as a `PermissionRequest` hook with timeout ≥ 30; with
-no tablet or no answer Claude Code shows its normal prompt.
+For manual JSON snippets, SSH `RemoteForward`, LAN/Tailscale bearer-token setup, and custom webhooks, see
+[docs/agents/README.md](../agents/README.md).
 
 Done when: the panel shows the deck, the header link dot is on, saving a file in `pocketjs/apps/desk/` reloads
 the tablet, and a deck tile runs its action on the host.

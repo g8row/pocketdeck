@@ -29,7 +29,19 @@ import {
 } from "./transport.ts";
 import { ACCENTS, COLORS, CONFIG_PATH, ICONS, type Tile, PANES, layoutState, loadConfig, normalizeConfig, saveConfig, watchConfig, type DeckConfig } from "./deckconfig.ts";
 import { env } from "./env.ts";
-import { getHooksStatus, installHooks, runHookSubcommand, uninstallHooks } from "./hooks-install.ts";
+import {
+  getAllHarnessStatus,
+  getHooksStatus,
+  installAgyHooks,
+  installGeminiHooks,
+  installHooks,
+  installOpenCodePlugin,
+  runHookSubcommand,
+  uninstallAgyHooks,
+  uninstallGeminiHooks,
+  uninstallHooks,
+  uninstallOpenCodePlugin,
+} from "./hooks-install.ts";
 import { runAction } from "./runner.ts";
 import { allPending, currentPending, decideById, dropSession, findPending, gateResponse, holdFull, tabletDecision } from "./gate.ts";
 import { loadRemoteUsage, recordPushedUsage, scanUsage, usageState } from "./providers/usage.ts";
@@ -55,9 +67,9 @@ import { readTablet } from "./providers/tablet.ts";
 const PORT = Number(env("PORT") ?? 7777);
 const HOOK_PORT = Number(env("HOOK_PORT") ?? 7778);
 
-// Fast CLI subcommands (`deckd hook` / `deckd gate`) for Claude Code hooks: exit before binding any port.
+// Fast CLI subcommands (`deckd hook|gate|agy-hook|gemini-hook|gemini-gate`) for agent hooks: exit before binding any port.
 const subcmd = Bun.argv[2];
-if (subcmd === "hook" || subcmd === "gate") {
+if (subcmd === "hook" || subcmd === "gate" || subcmd === "agy-hook" || subcmd === "gemini-hook" || subcmd === "gemini-gate") {
   await runHookSubcommand(subcmd, HOOK_PORT);
   process.exit(0);
 }
@@ -705,6 +717,7 @@ async function api(req: Request, url: URL): Promise<Response> {
     try {
       const status = installHooks(!!body.enableGate);
       log(`claude hooks installed (${status.installedCount}/${status.totalStandard}${status.gateInstalled ? " + permission gate" : ""})`);
+      pushAgents();
       return Response.json(status);
     } catch (e) {
       return Response.json({ error: String(e) }, { status: 500 });
@@ -714,10 +727,66 @@ async function api(req: Request, url: URL): Promise<Response> {
     try {
       const status = uninstallHooks();
       log("claude hooks removed");
+      pushAgents();
       return Response.json(status);
     } catch (e) {
       return Response.json({ error: String(e) }, { status: 500 });
     }
+  }
+  if (path === "/agents/harnesses" && req.method === "GET") {
+    return Response.json({
+      ...getAllHarnessStatus(),
+      remote: { sshPort: HOOK_PORT, lan: lanAgentEnabled, bind: lanAgentBind },
+    });
+  }
+  if (path === "/agents/install" && req.method === "POST") {
+    const body = (await req.json().catch(() => ({}))) as { harness?: string; enableGate?: boolean };
+    try {
+      const gate = !!body.enableGate;
+      if (body.harness === "claude") installHooks(gate);
+      else if (body.harness === "agy") installAgyHooks();
+      else if (body.harness === "gemini") installGeminiHooks(gate);
+      else if (body.harness === "opencode") installOpenCodePlugin(gate);
+      else return Response.json({ error: `unknown harness ${body.harness}` }, { status: 400 });
+      log(`${body.harness} integration installed${gate ? " (+ gate)" : ""}`);
+      pushAgents();
+      return Response.json({ ...getAllHarnessStatus(), remote: { sshPort: HOOK_PORT, lan: lanAgentEnabled, bind: lanAgentBind } });
+    } catch (e) {
+      return Response.json({ error: String(e) }, { status: 500 });
+    }
+  }
+  if (path === "/agents/uninstall" && req.method === "POST") {
+    const body = (await req.json().catch(() => ({}))) as { harness?: string };
+    try {
+      if (body.harness === "claude") uninstallHooks();
+      else if (body.harness === "agy") uninstallAgyHooks();
+      else if (body.harness === "gemini") uninstallGeminiHooks();
+      else if (body.harness === "opencode") uninstallOpenCodePlugin();
+      else return Response.json({ error: `unknown harness ${body.harness}` }, { status: 400 });
+      log(`${body.harness} integration removed`);
+      pushAgents();
+      return Response.json({ ...getAllHarnessStatus(), remote: { sshPort: HOOK_PORT, lan: lanAgentEnabled, bind: lanAgentBind } });
+    } catch (e) {
+      return Response.json({ error: String(e) }, { status: 500 });
+    }
+  }
+  if (path === "/agents/test" && req.method === "POST") {
+    const body = (await req.json().catch(() => ({}))) as { harness?: string; host?: string };
+    const harness = normHarness(body.harness, "custom");
+    const h = shortHost(body.host, localHostName());
+    const sid = `studio-test-${Date.now() % 100000}`;
+    onAgentEvent({
+      harness,
+      host: h,
+      sessionId: sid,
+      cwd: "/tmp/pocketdeck-test",
+      event: "turn_end",
+      prompt: "Verify PocketDeck AGENTS pane",
+      reply: `Test session from ${harness} on ${h} arrived cleanly.`,
+      model: harness === "gemini" ? "gemini-2.5-pro" : "sonnet-4-6",
+    });
+    pushAgents();
+    return Response.json({ ok: true, id: sid });
   }
   if (path === "/systemd/install" && req.method === "POST") {
     if (process.platform !== "linux" || !Bun.which("systemctl")) return Response.json({ ok: false, error: "not linux" }, { status: 400 });

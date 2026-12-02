@@ -18,8 +18,8 @@ const tmp = () => mkdtempSync(join(tmpdir(), "deckd-setup-"));
 
 describe("agents-setup CLI", () => {
   test("parseHarnesses validates single, comma-separated, and all", () => {
-    expect(parseHarnesses("all")).toEqual(["claude", "gemini", "opencode"]);
-    expect(parseHarnesses("gemini,opencode")).toEqual(["gemini", "opencode"]);
+    expect(parseHarnesses("all")).toEqual(["claude", "agy", "gemini", "opencode"]);
+    expect(parseHarnesses("agy,gemini,opencode")).toEqual(["agy", "gemini", "opencode"]);
     expect(parseHarnesses("claude")).toEqual(["claude"]);
     expect(() => parseHarnesses("bogus")).toThrow();
   });
@@ -55,12 +55,13 @@ describe("agents-setup CLI", () => {
     expect(removed.hooks).toBeUndefined();
   });
 
-  test("installLocalHarness and uninstallLocalHarness round-trip all 3 harnesses in a sandbox HOME", () => {
+  test("installLocalHarness and uninstallLocalHarness round-trip all 4 harnesses in a sandbox HOME", () => {
     const home = tmp();
-    for (const h of ["claude", "gemini", "opencode"] as const) {
+    for (const h of ["claude", "agy", "gemini", "opencode"] as const) {
       installLocalHarness(h, { home, gate: false });
     }
     expect(existsSync(join(home, ".claude/settings.json"))).toBe(true);
+    expect(existsSync(join(home, ".gemini/config/hooks.json"))).toBe(true);
     expect(existsSync(join(home, ".gemini/settings.json"))).toBe(true);
     expect(existsSync(join(home, ".config/opencode/plugins/pocketdeck.js"))).toBe(true);
 
@@ -69,11 +70,26 @@ describe("agents-setup CLI", () => {
     installLocalHarness("claude", { home, gate: true });
     expect(JSON.parse(readFileSync(join(home, ".claude/settings.json"), "utf8")).keep).toBe(true);
 
-    for (const h of ["claude", "gemini", "opencode"] as const) {
+    for (const h of ["claude", "agy", "gemini", "opencode"] as const) {
       uninstallLocalHarness(h, { home });
     }
     expect(existsSync(join(home, ".config/opencode/plugins/pocketdeck.js"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(home, ".gemini/config/hooks.json"), "utf8"))).toEqual({});
     expect(JSON.parse(readFileSync(join(home, ".gemini/settings.json"), "utf8"))).toEqual({});
+  });
+
+  test("agy-hook.sh prints strictly valid JSON '{}' even when deckd is unreachable", async () => {
+    const script = join(import.meta.dir, "..", "hooks", "agy-hook.sh");
+    const proc = Bun.spawn(["sh", script], {
+      stdin: new Response(JSON.stringify({ hookEventName: "Stop", conversationId: "c-1", cwd: "/work/demo" })),
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, POCKETDECK_URL: "http://127.0.0.1:1" },
+    });
+    const out = await new Response(proc.stdout).text();
+    const code = await proc.exited;
+    expect(code).toBe(0);
+    expect(JSON.parse(out.trim())).toEqual({});
   });
 
   test("gemini-hook.sh prints strictly valid JSON '{}' even when deckd is unreachable", async () => {
