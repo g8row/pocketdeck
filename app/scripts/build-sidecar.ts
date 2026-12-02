@@ -3,7 +3,7 @@
 // and stages static UI + baked tablet SVG icons into `src-tauri/resources/`.
 
 import { $ } from "bun";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const APP_DIR = join(import.meta.dir, "..");
@@ -54,6 +54,17 @@ const res = await $`${process.execPath} ${args}`.nothrow();
 if (res.exitCode !== 0) {
   console.error("bun build --compile failed");
   process.exit(res.exitCode);
+}
+
+// Keep existing Cargo target/{debug,release}/deckd sidecar copies in sync (atomic replace avoids ETXTBSY)
+for (const profile of ["debug", "release"]) {
+  const dst = join(TAURI_DIR, "target", profile, `deckd${ext}`);
+  if (existsSync(dst)) {
+    const tmp = `${dst}.tmp`;
+    cpSync(outFile, tmp);
+    renameSync(tmp, dst);
+    console.log(`synced sidecar → ${dst}`);
+  }
 }
 
 // Stage UI and baked tablet icons as Tauri resources

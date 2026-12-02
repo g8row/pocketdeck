@@ -46,7 +46,11 @@ if [ -n "$PAYLOAD" ]; then
 fi
 
 case "$OUT" in
-  \{*\"decision\"*\}) printf '%s\n' "$OUT" ;;
-  *) printf '{"decision":"ask"}\n' ;;
+  '{"decision":"allow"'*|'{"decision":"deny"'*|'{"decision":"ask"'*|'{"decision":"force_ask"'*)
+    printf '%s\n' "$OUT"
+    ;;
+  *)
+    printf '{"decision":"ask"}\n'
+    ;;
 esac
 exit 0
