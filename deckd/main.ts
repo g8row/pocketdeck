@@ -67,9 +67,9 @@ import { readTablet } from "./providers/tablet.ts";
 const PORT = Number(env("PORT") ?? 7777);
 const HOOK_PORT = Number(env("HOOK_PORT") ?? 7778);
 
-// Fast CLI subcommands (`deckd hook|gate|agy-hook|gemini-hook|gemini-gate`) for agent hooks: exit before binding any port.
+// Fast CLI subcommands (`deckd hook|gate|agy-hook|agy-gate|gemini-hook|gemini-gate`) for agent hooks: exit before binding any port.
 const subcmd = Bun.argv[2];
-if (subcmd === "hook" || subcmd === "gate" || subcmd === "agy-hook" || subcmd === "gemini-hook" || subcmd === "gemini-gate") {
+if (subcmd === "hook" || subcmd === "gate" || subcmd === "agy-hook" || subcmd === "agy-gate" || subcmd === "gemini-hook" || subcmd === "gemini-gate") {
   await runHookSubcommand(subcmd, HOOK_PORT);
   process.exit(0);
 }
@@ -744,7 +744,7 @@ async function api(req: Request, url: URL): Promise<Response> {
     try {
       const gate = !!body.enableGate;
       if (body.harness === "claude") installHooks(gate);
-      else if (body.harness === "agy") installAgyHooks();
+      else if (body.harness === "agy") installAgyHooks(gate);
       else if (body.harness === "gemini") installGeminiHooks(gate);
       else if (body.harness === "opencode") installOpenCodePlugin(gate);
       else return Response.json({ error: `unknown harness ${body.harness}` }, { status: 400 });
@@ -838,7 +838,14 @@ async function handleAgentPermissionReq(req: Request, legacyClaude = false): Pro
   }
   if (legacyClaude && !raw.event && !raw.hook_event_name && !raw.hookEventName) raw.hook_event_name = "PermissionRequest";
   else if (!raw.event && !raw.hook_event_name && !raw.hookEventName) raw.event = "permission";
-  else if (raw.hookEventName === "BeforeTool" || raw.hook_event_name === "BeforeTool") raw._gate = true;
+  else if (
+    raw.hookEventName === "BeforeTool" ||
+    raw.hook_event_name === "BeforeTool" ||
+    raw.hookEventName === "PreToolUse" ||
+    raw.hook_event_name === "PreToolUse"
+  ) {
+    raw._gate = true;
+  }
   else if (legacyClaude) raw.hook_event_name = "PermissionRequest";
 
   const norm = normalizeAgentEvent(raw);

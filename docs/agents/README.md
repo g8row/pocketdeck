@@ -7,7 +7,7 @@ PocketDeck's **AGENTS** and **USAGE** panes track live coding agents across your
 | Harness | Live status & tools | Replies & context | Tablet approval gate | Remote SSH / LAN | Usage pane |
 |---|---|---|---|---|---|
 | **Claude Code** | ✅ hooks | ✅ local tail + remote hook | ✅ `PermissionRequest` (opt-in) | ✅ | ✅ local + remote |
-| **Antigravity (`agy`)** | ✅ `hooks.json` | ✅ `transcript.jsonl` tail | — (passive `{}`) | ✅ | ✅ pushed live |
+| **Antigravity (`agy`)** | ✅ `hooks.json` | ✅ `transcript.jsonl` tail | ✅ `PreToolUse` `run_command` (opt-in) + read-only `ask_question` alert | ✅ | ✅ pushed live |
 | **Gemini CLI** | ✅ hooks | ✅ `AfterAgent` + `AfterModel` | ✅ `BeforeTool` (opt-in) | ✅ | ✅ local + remote |
 | **OpenCode** | ✅ zero-dep plugin | ✅ `message.updated` | ✅ `permission.ask` (opt-in) | ✅ | ✅ pushed live |
 | **Custom / Webhook** | ✅ `POST /agent` | ✅ optional `reply` field | ✅ optional `/agent/permission` | ✅ | ✅ `POST /agent/usage` |
@@ -19,8 +19,8 @@ PocketDeck's **AGENTS** and **USAGE** panes track live coding agents across your
 ### Option A — PocketDeck Desktop App (one-click, no repo checkout needed)
 
 Open **PocketDeck → Open Customizer… → 05 · Agents**:
-- Click **install** (or **+ gate** to enable tablet permission approvals) next to **Claude Code**, **Gemini CLI**, or **OpenCode**.
-- In the packaged desktop app (`.deb`, `.rpm`, `.AppImage`, `.dmg`), the bundled `deckd` sidecar handles Claude and Gemini hooks directly (`deckd hook`, `deckd gate`, `deckd gemini-hook`, `deckd gemini-gate`) and writes the zero-dependency OpenCode plugin automatically — no Bun, `curl`, or repo checkout required.
+- Click **install** (or **+ gate** to enable tablet permission approvals) next to **Claude Code**, **Antigravity (`agy`)**, **Gemini CLI**, or **OpenCode**.
+- In the packaged desktop app (`.deb`, `.rpm`, `.AppImage`, `.dmg`), the bundled `deckd` sidecar handles Claude, Antigravity, and Gemini hooks directly (`deckd hook`, `deckd gate`, `deckd agy-hook`, `deckd agy-gate`, `deckd gemini-hook`, `deckd gemini-gate`) and writes the zero-dependency OpenCode plugin automatically — no Bun, `curl`, or repo checkout required.
 - Click **send test** to confirm a session appears on the tablet.
 
 ### Option B — CLI (from a repo checkout)
@@ -84,6 +84,10 @@ Antigravity (`agy` / Antigravity 2.0 / IDE) reads lifecycle hooks from `~/.gemin
     "enabled": true,
     "SessionStart":   [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/agy-hook.sh", "timeout": 3 }],
     "PreInvocation":  [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/agy-hook.sh", "timeout": 3 }],
+    "PreToolUse": [
+      { "matcher": "ask_question", "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/agy-hook.sh", "timeout": 3 }] },
+      { "matcher": "run_command",  "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/agy-gate.sh", "timeout": 35 }] }
+    ],
     "PostToolUse":    [{ "matcher": "*", "hooks": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/agy-hook.sh", "timeout": 3 }] }],
     "PostInvocation": [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/agy-hook.sh", "timeout": 3 }],
     "Stop":           [{ "type": "command", "command": "/ABS/PATH/pocketdeck/deckd/hooks/agy-hook.sh", "timeout": 3 }]
@@ -91,7 +95,9 @@ Antigravity (`agy` / Antigravity 2.0 / IDE) reads lifecycle hooks from `~/.gemin
 }
 ```
 
-Or click **install** next to **antigravity (agy)** in **PocketDeck Customizer → 05 · Agents** (or run `./pd agents install agy`). `PreToolUse` is omitted because Antigravity requires an explicit `"allow" | "deny" | "ask"` decision on `PreToolUse` and treats `{}` as deny.
+Or click **install** / **+ gate** next to **antigravity (agy)** in **PocketDeck Customizer → 05 · Agents** (or run `./pd agents install agy` / `./pd agents install agy --gate`):
+- **`ask_question` (always enabled):** posts the question and choices to the tablet as a read-only alert (`AGY ASKS`) and immediately returns `{"decision":"allow"}` so Antigravity opens its prompt without blocking.
+- **`run_command` gate (opt-in via `--gate` / `+ gate`):** holds on `/agent/permission` for a tablet allow/deny tap, and always falls back to `{"decision":"ask"}` on timeout or when `deckd`/tablet is offline (respecting Antigravity's Always Allow cache). Note that `PreToolUse` fires on every `run_command` invocation, not only uncached ones, so it is scoped strictly to `run_command` and left opt-in.
 
 ### Gemini CLI (`~/.gemini/settings.json`)
 

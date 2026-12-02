@@ -52,6 +52,7 @@ export function resolveHookCommands(opts?: { execPath?: string; deckdDir?: strin
   hookCmd: string;
   gateCmd: string;
   agyHookCmd: string;
+  agyGateCmd: string;
   geminiHookCmd: string;
   geminiGateCmd: string;
   mode: "binary" | "script";
@@ -64,6 +65,7 @@ export function resolveHookCommands(opts?: { execPath?: string; deckdDir?: strin
       hookCmd: `${q} hook`,
       gateCmd: `${q} gate`,
       agyHookCmd: `${q} agy-hook`,
+      agyGateCmd: `${q} agy-gate`,
       geminiHookCmd: `${q} gemini-hook`,
       geminiGateCmd: `${q} gemini-gate`,
       mode: "binary",
@@ -74,6 +76,7 @@ export function resolveHookCommands(opts?: { execPath?: string; deckdDir?: strin
     hookCmd: join(dir, "hooks", "claude-hook.sh"),
     gateCmd: join(dir, "hooks", "claude-gate.sh"),
     agyHookCmd: join(dir, "hooks", "agy-hook.sh"),
+    agyGateCmd: join(dir, "hooks", "agy-gate.sh"),
     geminiHookCmd: join(dir, "hooks", "gemini-hook.sh"),
     geminiGateCmd: join(dir, "hooks", "gemini-gate.sh"),
     mode: "script",
@@ -88,7 +91,7 @@ export interface HookStatus {
   totalStandard: number;
   gateInstalled: boolean;
   commands: string[];
-  recommended: { hookCmd: string; gateCmd: string; agyHookCmd: string; geminiHookCmd: string; geminiGateCmd: string; mode: "binary" | "script" };
+  recommended: { hookCmd: string; gateCmd: string; agyHookCmd: string; agyGateCmd: string; geminiHookCmd: string; geminiGateCmd: string; mode: "binary" | "script" };
 }
 
 /** Pure inspection of a parsed ~/.claude/settings.json object. */
@@ -393,6 +396,7 @@ export function inspectAgyHooks(
   const pd = raw && typeof raw === "object" ? raw.pocketdeck : null;
   const cmds: string[] = [];
   let count = 0;
+  let gateInstalled = false;
   if (pd && typeof pd === "object" && pd.enabled !== false) {
     const flatEvents = ["SessionStart", "PreInvocation", "PostInvocation", "Stop"];
     for (const ev of flatEvents) {
@@ -406,6 +410,15 @@ export function inspectAgyHooks(
     if (postArr.some((g: any) => Array.isArray(g?.hooks) && g.hooks.some((h: any) => typeof h?.command === "string" && /agy-hook/.test(h.command)))) {
       count++;
     }
+    const preArr = Array.isArray(pd.PreToolUse) ? pd.PreToolUse : [];
+    for (const g of preArr) {
+      for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
+        if (typeof h?.command === "string" && /agy-gate/.test(h.command)) {
+          gateInstalled = true;
+          cmds.push(h.command);
+        }
+      }
+    }
   }
   return {
     path,
@@ -413,21 +426,34 @@ export function inspectAgyHooks(
     installed: count >= 5,
     installedCount: count,
     totalStandard: 5,
-    gateInstalled: false,
+    gateInstalled,
     commands: [...new Set(cmds)],
     recommended,
   };
 }
 
-export function mergeAgyHooks(raw: Record<string, any>, hookCmd: string): Record<string, any> {
+export function mergeAgyHooks(
+  raw: Record<string, any>,
+  hookCmd: string,
+  opts?: { gateCmd?: string; enableGate?: boolean },
+): Record<string, any> {
   const next = { ...(raw && typeof raw === "object" ? raw : {}) };
   const h = { type: "command", command: hookCmd, timeout: 3 };
-  // PreToolUse is intentionally omitted for passive monitoring: Antigravity requires
-  // an explicit decision ("allow"|"deny"|"ask") from PreToolUse and treats `{}` as deny.
+  // PreToolUse requires an explicit decision ("allow"|"deny"|"ask") because `{}` is treated as deny.
+  // - ask_question (passive): posts the question for a read-only tablet alert and always returns {"decision":"allow"}.
+  // - run_command (opt-in gate): holds on /agent/permission and returns allow/deny, or "ask" on timeout/offline.
+  const preToolUse: HookGroup[] = [{ matcher: "ask_question", hooks: [h] }];
+  if (opts?.enableGate && opts.gateCmd) {
+    preToolUse.push({
+      matcher: "run_command",
+      hooks: [{ type: "command", command: opts.gateCmd, timeout: 35 }],
+    });
+  }
   next.pocketdeck = {
     enabled: true,
     SessionStart: [h],
     PreInvocation: [h],
+    PreToolUse: preToolUse,
     PostToolUse: [{ matcher: "*", hooks: [h] }],
     PostInvocation: [h],
     Stop: [h],
@@ -450,10 +476,10 @@ export function getAgyStatus(path = agyHooksPath()): HookStatus {
   }
 }
 
-export function installAgyHooks(path = agyHooksPath()): HookStatus {
+export function installAgyHooks(enableGate = false, path = agyHooksPath()): HookStatus {
   const { settings } = readSettingsFile(path);
   const rec = resolveHookCommands();
-  const next = mergeAgyHooks(settings, rec.agyHookCmd);
+  const next = mergeAgyHooks(settings, rec.agyHookCmd, { gateCmd: rec.agyGateCmd, enableGate });
   writeSettingsFile(path, next);
   return inspectAgyHooks(next, path, true, rec);
 }
@@ -515,13 +541,17 @@ function readAgyTranscriptTail(tp: string): { model?: string; reply?: string; us
 }
 
 /** Fast CLI subcommand: reads stdin JSON and forwards it to local deckd without failing the agent.
- *  Supports: `hook`, `gate` (Claude Code), `agy-hook` (Antigravity — strict `{}` stdout),
+ *  Supports: `hook`, `gate` (Claude Code), `agy-hook`, `agy-gate` (Antigravity — strict JSON stdout),
  *  `gemini-hook`, `gemini-gate` (Gemini CLI — strict `{}` JSON stdout). */
-export async function runHookSubcommand(mode: "hook" | "gate" | "agy-hook" | "gemini-hook" | "gemini-gate", port: number): Promise<void> {
-  const isAgy = mode === "agy-hook";
+export async function runHookSubcommand(
+  mode: "hook" | "gate" | "agy-hook" | "agy-gate" | "gemini-hook" | "gemini-gate",
+  port: number,
+): Promise<void> {
+  const isAgy = mode === "agy-hook" || mode === "agy-gate";
   const isGemini = mode === "gemini-hook" || mode === "gemini-gate";
-  const isGate = mode === "gate" || mode === "gemini-gate";
+  const isGate = mode === "gate" || mode === "agy-gate" || mode === "gemini-gate";
   const strictJson = isGemini || isAgy;
+  let agyFallback = mode === "agy-gate" ? '{"decision":"ask"}\n' : "{}\n";
   try {
     const raw = await new Response(Bun.stdin.stream()).text();
     let body = raw;
@@ -532,7 +562,10 @@ export async function runHookSubcommand(mode: "hook" | "gate" | "agy-hook" | "ge
         if (isGate) obj._gate = true;
         obj._host = (process.env.POCKETDECK_HOST || os.hostname() || "localhost").split(".")[0];
         if (process.env.POCKETDECK_SSH_HOST) obj._ssh_host = process.env.POCKETDECK_SSH_HOST;
-        if (isAgy && typeof obj.transcriptPath === "string" && ["Stop", "PostInvocation", "PostToolUse"].includes(String(obj.hookEventName ?? ""))) {
+        if (mode === "agy-hook" && obj.hookEventName === "PreToolUse") {
+          agyFallback = obj.toolCall?.name === "ask_question" ? '{"decision":"allow"}\n' : '{"decision":"ask"}\n';
+        }
+        if (mode === "agy-hook" && typeof obj.transcriptPath === "string" && ["Stop", "PostInvocation", "PostToolUse"].includes(String(obj.hookEventName ?? ""))) {
           const extra = readAgyTranscriptTail(obj.transcriptPath);
           if (extra.model) obj._model = extra.model;
           if (extra.reply) obj._reply = extra.reply;
@@ -543,11 +576,11 @@ export async function runHookSubcommand(mode: "hook" | "gate" | "agy-hook" | "ge
     }
     const base = (process.env.POCKETDECK_URL || `http://127.0.0.1:${port}`).replace(/\/+$/, "");
     const url = isGate
-      ? isGemini
+      ? isGemini || isAgy
         ? `${base}/agent/permission`
         : `${base}/claude/permission`
       : `${base}/agent`;
-    const timeoutMs = isGate ? (isGemini ? 30_000 : 58_000) : 1_000;
+    const timeoutMs = isGate ? (isGemini || isAgy ? 30_000 : 58_000) : 1_000;
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (process.env.POCKETDECK_TOKEN) headers.authorization = `Bearer ${process.env.POCKETDECK_TOKEN}`;
     const ctrl = new AbortController();
@@ -556,6 +589,17 @@ export async function runHookSubcommand(mode: "hook" | "gate" | "agy-hook" | "ge
       const res = await fetch(url, { method: "POST", headers, body, signal: ctrl.signal });
       if (isGate && res.ok) {
         const text = (await res.text()).trim();
+        if (mode === "agy-gate") {
+          try {
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed.decision === "string") {
+              process.stdout.write(`${text}\n`);
+              return;
+            }
+          } catch {}
+          process.stdout.write(agyFallback);
+          return;
+        }
         if (strictJson) {
           process.stdout.write(text.startsWith("{") ? `${text}\n` : "{}\n");
           return;
@@ -569,5 +613,6 @@ export async function runHookSubcommand(mode: "hook" | "gate" | "agy-hook" | "ge
   } catch {
     // Always exit 0 so a stopped deckd never breaks the agent.
   }
-  if (strictJson) process.stdout.write("{}\n");
+  if (isAgy) process.stdout.write(agyFallback);
+  else if (strictJson) process.stdout.write("{}\n");
 }

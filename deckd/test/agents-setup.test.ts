@@ -78,10 +78,47 @@ describe("agents-setup CLI", () => {
     expect(JSON.parse(readFileSync(join(home, ".gemini/settings.json"), "utf8"))).toEqual({});
   });
 
-  test("agy-hook.sh prints strictly valid JSON '{}' even when deckd is unreachable", async () => {
+  test("agy-hook.sh prints '{}' for Stop, allow for PreToolUse ask_question, and ask for other PreToolUse", async () => {
     const script = join(import.meta.dir, "..", "hooks", "agy-hook.sh");
+    const run = async (payload: Record<string, unknown>) => {
+      const proc = Bun.spawn(["sh", script], {
+        stdin: new Response(JSON.stringify(payload)),
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, POCKETDECK_URL: "http://127.0.0.1:1" },
+      });
+      const out = await new Response(proc.stdout).text();
+      const code = await proc.exited;
+      expect(code).toBe(0);
+      return JSON.parse(out.trim());
+    };
+    expect(await run({ hookEventName: "Stop", conversationId: "c-1", cwd: "/work/demo" })).toEqual({});
+    expect(
+      await run({
+        hookEventName: "PreToolUse",
+        conversationId: "c-1",
+        toolCall: { id: "t1", name: "ask_question", args: { questions: [{ question: "Go?", options: ["Yes"] }] } },
+      }),
+    ).toEqual({ decision: "allow" });
+    expect(
+      await run({
+        hookEventName: "PreToolUse",
+        conversationId: "c-1",
+        toolCall: { id: "t2", name: "run_command", args: { CommandLine: "ls" } },
+      }),
+    ).toEqual({ decision: "ask" });
+  });
+
+  test("agy-gate.sh falls back to {'decision':'ask'} when deckd is unreachable", async () => {
+    const script = join(import.meta.dir, "..", "hooks", "agy-gate.sh");
     const proc = Bun.spawn(["sh", script], {
-      stdin: new Response(JSON.stringify({ hookEventName: "Stop", conversationId: "c-1", cwd: "/work/demo" })),
+      stdin: new Response(
+        JSON.stringify({
+          hookEventName: "PreToolUse",
+          conversationId: "c-1",
+          toolCall: { id: "t1", name: "run_command", args: { CommandLine: "echo hi" } },
+        }),
+      ),
       stdout: "pipe",
       stderr: "pipe",
       env: { ...process.env, POCKETDECK_URL: "http://127.0.0.1:1" },
@@ -89,7 +126,21 @@ describe("agents-setup CLI", () => {
     const out = await new Response(proc.stdout).text();
     const code = await proc.exited;
     expect(code).toBe(0);
-    expect(JSON.parse(out.trim())).toEqual({});
+    expect(JSON.parse(out.trim())).toEqual({ decision: "ask" });
+  });
+
+  test("installLocalHarness agy installs ask_question PreToolUse passively and run_command gate with --gate", () => {
+    const home = tmp();
+    installLocalHarness("agy", { home, gate: false });
+    const p = join(home, ".gemini", "config", "hooks.json");
+    let parsed = JSON.parse(readFileSync(p, "utf8"));
+    expect(parsed.pocketdeck.PreToolUse.map((g: any) => g.matcher)).toEqual(["ask_question"]);
+
+    installLocalHarness("agy", { home, gate: true });
+    parsed = JSON.parse(readFileSync(p, "utf8"));
+    expect(parsed.pocketdeck.PreToolUse.map((g: any) => g.matcher)).toEqual(["ask_question", "run_command"]);
+    expect(parsed.pocketdeck.PreToolUse[1].hooks[0].command).toContain("agy-gate.sh");
+    expect(parsed.pocketdeck.PreToolUse[1].hooks[0].timeout).toBe(35);
   });
 
   test("gemini-hook.sh prints strictly valid JSON '{}' even when deckd is unreachable", async () => {

@@ -736,7 +736,7 @@ async function loadHooks() {
     box.innerHTML = "";
     const defs = [
       { id: "claude", title: "claude code", file: "~/.claude/settings.json", st: h.claude, hasGate: true },
-      { id: "agy", title: "antigravity (agy)", file: "~/.gemini/config/hooks.json", st: h.agy, hasGate: false },
+      { id: "agy", title: "antigravity (agy)", file: "~/.gemini/config/hooks.json", st: h.agy, hasGate: true },
       { id: "gemini", title: "gemini cli", file: "~/.gemini/settings.json", st: h.gemini, hasGate: true },
       { id: "opencode", title: "opencode", file: "~/.config/opencode/plugins/pocketdeck.js", st: h.opencode, hasGate: true },
     ];

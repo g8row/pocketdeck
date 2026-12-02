@@ -3,8 +3,10 @@
 # Configured in ~/.gemini/config/hooks.json (or .agents/hooks.json).
 # Reads camelCase hook JSON on stdin, extracts the latest PLANNER_RESPONSE reply
 # + token usage from transcriptPath on PostInvocation/Stop, posts to deckd, and
-# prints strictly `{}` on stdout (exits 0) so passive monitoring never alters
-# Antigravity's tool permission flow.
+# prints strictly valid JSON on stdout (exits 0):
+#   - `{}` for passive lifecycle events
+#   - `{"decision":"allow"}` for PreToolUse on ask_question (read-only tablet alert)
+#   - `{"decision":"ask"}` for any other PreToolUse (never accidentally denies)
 
 [ -f "${HOME}/.local/share/pocketdeck/env.sh" ] && . "${HOME}/.local/share/pocketdeck/env.sh"
 
@@ -13,8 +15,19 @@ HOST_NAME="${POCKETDECK_HOST:-$(hostname -s 2>/dev/null || hostname 2>/dev/null 
 SSH_HOST="${POCKETDECK_SSH_HOST:-}"
 TOKEN="${POCKETDECK_TOKEN:-}"
 
-if command -v python3 >/dev/null 2>&1; then
-  PAYLOAD=$(POCKETDECK_HOST="$HOST_NAME" POCKETDECK_SSH_HOST="$SSH_HOST" python3 -c '
+RAW=$(cat)
+REPLY='{}'
+case "$RAW" in
+  *'"hookEventName":"PreToolUse"'*|*'"hookEventName": "PreToolUse"'*)
+    case "$RAW" in
+      *'"name":"ask_question"'*|*'"name": "ask_question"'*) REPLY='{"decision":"allow"}' ;;
+      *) REPLY='{"decision":"ask"}' ;;
+    esac
+    ;;
+esac
+
+if [ -n "$RAW" ] && command -v python3 >/dev/null 2>&1; then
+  PAYLOAD=$(printf '%s' "$RAW" | POCKETDECK_HOST="$HOST_NAME" POCKETDECK_SSH_HOST="$SSH_HOST" python3 -c '
 import json, os, sys
 raw = sys.stdin.read()
 if not raw.strip():
@@ -74,7 +87,7 @@ if tp and hn in ("Stop", "PostInvocation", "PostToolUse") and os.path.isfile(tp)
 sys.stdout.write(json.dumps(ev))
 ' 2>/dev/null)
 else
-  PAYLOAD=$(cat)
+  PAYLOAD="$RAW"
 fi
 
 if [ -n "$PAYLOAD" ]; then
@@ -90,5 +103,5 @@ if [ -n "$PAYLOAD" ]; then
   fi
 fi
 
-printf '{}\n'
+printf '%s\n' "$REPLY"
 exit 0

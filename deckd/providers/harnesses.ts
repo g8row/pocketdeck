@@ -150,11 +150,15 @@ function parseQuestions(raw: unknown): AgentQuestion[] | undefined {
   return raw.slice(0, 4).map((q: any) => ({
     q: str(q?.q ?? q?.question).slice(0, 200),
     header: str(q?.header).slice(0, 24),
-    multi: q?.multi === true || q?.multiSelect === true,
-    options: (Array.isArray(q?.options) ? q.options : []).slice(0, 4).map((o: any) => ({
-      label: str(o?.label).slice(0, 60),
-      desc: str(o?.desc ?? o?.description).slice(0, 100),
-    })),
+    multi: q?.multi === true || q?.multiSelect === true || q?.is_multi_select === true,
+    options: (Array.isArray(q?.options) ? q.options : []).slice(0, 4).map((o: any) =>
+      typeof o === "string"
+        ? { label: str(o).slice(0, 60), desc: "" }
+        : {
+            label: str(o?.label).slice(0, 60),
+            desc: str(o?.desc ?? o?.description).slice(0, 100),
+          },
+    ),
   }));
 }
 
@@ -275,7 +279,7 @@ export function normalizeAgentEvent(raw: Record<string, any>, localHost = localH
       case "PreToolUse":
         return {
           ...base,
-          event: "tool_start",
+          event: raw._gate ? "permission" : "tool_start",
           tool: { id: str(tc?.id) || undefined, name: tName || "tool", input: tInput },
         };
       case "PostToolUse":
@@ -436,6 +440,13 @@ export function normalizeAgentEvent(raw: Record<string, any>, localHost = localH
 
 /** Format a permission-gate decision into the harness's expected hook/plugin response body. */
 export function formatGateResponse(harness: HarnessId, d: Decision, extra?: Extra): string {
+  if (harness === "agy") {
+    // Antigravity PreToolUse requires an explicit decision; "{}" is treated as deny.
+    // "ask" falls back to agy's normal prompt and respects its Always Allow cache.
+    if (d === "timeout") return JSON.stringify({ decision: "ask" });
+    if (d === "allow") return JSON.stringify({ decision: "allow" });
+    return JSON.stringify({ decision: "deny", reason: extra?.message ?? "Denied from PocketDeck." });
+  }
   if (harness === "gemini") {
     if (d === "timeout") return "{}";
     if (d === "allow") return JSON.stringify({ decision: "allow" });

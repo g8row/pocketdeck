@@ -137,9 +137,53 @@ describe("harness normalization", () => {
     expect(JSON.parse(gateResponse("claude", "allow")).hookSpecificOutput.decision.behavior).toBe("allow");
     expect(formatGateResponse("gemini", "timeout")).toBe("{}");
     expect(JSON.parse(formatGateResponse("gemini", "allow"))).toEqual({ decision: "allow" });
+    expect(JSON.parse(formatGateResponse("agy", "timeout"))).toEqual({ decision: "ask" });
+    expect(JSON.parse(formatGateResponse("agy", "allow"))).toEqual({ decision: "allow" });
+    expect(JSON.parse(formatGateResponse("agy", "deny")).decision).toBe("deny");
     expect(JSON.parse(formatGateResponse("gemini", "deny")).decision).toBe("deny");
     expect(JSON.parse(formatGateResponse("opencode", "timeout"))).toEqual({ decision: "ask" });
     expect(JSON.parse(formatGateResponse("opencode", "allow"))).toEqual({ decision: "allow" });
+  });
+
+  test("normalizes Antigravity PreToolUse for ask_question (read-only) and run_command (gate)", () => {
+    const q = normalizeAgentEvent(
+      {
+        hookEventName: "PreToolUse",
+        conversationId: "conv-ask",
+        cwd: "/work/pocketdeck",
+        toolCall: {
+          id: "t-ask",
+          name: "ask_question",
+          args: {
+            questions: [
+              { question: "Deploy now?", is_multi_select: false, options: ["(Recommended) Yes", "Wait"] },
+            ],
+          },
+        },
+      },
+      "laptop",
+    )!;
+    expect(q.harness).toBe("agy");
+    expect(q.event).toBe("tool_start");
+    expect(q.tool?.name).toBe("ask_question");
+
+    const g = normalizeAgentEvent(
+      {
+        hookEventName: "PreToolUse",
+        _gate: true,
+        conversationId: "conv-gate",
+        cwd: "/work/pocketdeck",
+        toolCall: {
+          id: "t-run",
+          name: "run_command",
+          args: { CommandLine: "bun test", toolSummary: "Run test suite" },
+        },
+      },
+      "laptop",
+    )!;
+    expect(g.harness).toBe("agy");
+    expect(g.event).toBe("permission");
+    expect(g.tool?.name).toBe("run_command");
   });
 });
 
@@ -184,6 +228,77 @@ describe("multi-machine sessions", () => {
     expect(s.state).toBe("done");
     expect(s.changed).toEqual(["app.tsx"]);
     expect(s.reply).toBe("Updated app.tsx.");
+  });
+
+  test("Antigravity ask_question shows waiting question + string options and clears on PostToolUse; run_command heldFor reads CommandLine", () => {
+    const key = onAgentEvent(
+      {
+        hookEventName: "PreToolUse",
+        conversationId: "conv-q1",
+        cwd: "/work/pocketdeck",
+        toolCall: {
+          id: "t1",
+          name: "ask_question",
+          args: {
+            questions: [
+              { question: "Which target?", is_multi_select: true, options: ["Linux", "macOS"] },
+            ],
+          },
+        },
+      },
+      1000,
+      { localHost: "laptop" },
+    )!;
+    let st = agentsState(1500);
+    let s = st.sessions.find((x) => x.id === key)!;
+    expect(s.state).toBe("waiting");
+    expect(s.question).toEqual([
+      {
+        q: "Which target?",
+        header: "",
+        multi: true,
+        options: [
+          { label: "Linux", desc: "" },
+          { label: "macOS", desc: "" },
+        ],
+      },
+    ]);
+    expect(st.alert.reason).toBe("asks you a question");
+
+    // PostToolUse clears the question and returns to working
+    onAgentEvent(
+      {
+        hookEventName: "PostToolUse",
+        conversationId: "conv-q1",
+        toolCall: { id: "t1", name: "ask_question" },
+      },
+      2000,
+      { localHost: "laptop" },
+    );
+    s = agentsState(2100).sessions.find((x) => x.id === key)!;
+    expect(s.state).toBe("working");
+    expect(s.question).toBeNull();
+
+    // Gate-held run_command populates command and why from CommandLine / toolSummary
+    const held = {
+      id: "p1",
+      session: key,
+      harness: "agy" as const,
+      tool: "run_command",
+      toolRaw: "run_command",
+      input: { CommandLine: "bun test --watch", toolSummary: "Unit tests" },
+      summary: "Unit tests",
+      expires: 30_000,
+    };
+    st = agentsState(5000, held, [held]);
+    s = st.sessions.find((x) => x.id === key)!;
+    expect(s.held).toMatchObject({
+      id: "p1",
+      kind: "permission",
+      tool: "run_command",
+      command: "bun test --watch",
+      why: "Unit tests",
+    });
   });
 
   test("usage callback fires when an event includes token counts", () => {

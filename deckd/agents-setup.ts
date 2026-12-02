@@ -167,18 +167,27 @@ export function installLocalHarness(
   if (harness === "agy") {
     const p = join(home, ".gemini", "config", "hooks.json");
     const cmd = join(hooksDir, "agy-hook.sh");
+    const gateCmd = join(hooksDir, "agy-gate.sh");
     const cur = readJson(p) as Record<string, any>;
     const h = { type: "command", command: cmd, timeout: 3 };
+    const preToolUse: HookGroup[] = [{ matcher: "ask_question", hooks: [h] }];
+    if (gate) {
+      preToolUse.push({
+        matcher: "run_command",
+        hooks: [{ type: "command", command: gateCmd, timeout: 35 }],
+      });
+    }
     cur.pocketdeck = {
       enabled: true,
       SessionStart: [h],
       PreInvocation: [h],
+      PreToolUse: preToolUse,
       PostToolUse: [{ matcher: "*", hooks: [h] }],
       PostInvocation: [h],
       Stop: [h],
     };
     writeJsonAtomic(p, cur);
-    return `${p} (Antigravity 5 passive lifecycle hooks)`;
+    return `${p} (Antigravity lifecycle + ask_question alert${gate ? " + run_command gate" : ""})`;
   }
   if (harness === "gemini") {
     const p = join(home, ".gemini", "settings.json");
@@ -260,14 +269,16 @@ async function cmdStatus() {
   };
   const cl = checkJson(join(home, ".claude", "settings.json"), isPdClaudeCmd);
   const agyPath = join(home, ".gemini", "config", "hooks.json");
-  const agyInstalled = existsSync(agyPath) && /agy-hook|pocketdeck/.test(readFileSync(agyPath, "utf8"));
+  const agyTxt = existsSync(agyPath) ? readFileSync(agyPath, "utf8") : "";
+  const agyInstalled = /agy-hook|pocketdeck/.test(agyTxt);
+  const agyGate = /agy-gate/.test(agyTxt);
   const gm = checkJson(join(home, ".gemini", "settings.json"), isPdGeminiCmd);
   const oc = existsSync(join(home, ".config", "opencode", "plugins", "pocketdeck.js"));
   const url = (process.env.POCKETDECK_URL || `http://127.0.0.1:${process.env.DECKD_HOOK_PORT || 7778}`).replace(/\/+$/, "");
 
   console.log("Local harnesses:");
   console.log(`  claude    ${cl.count > 0 ? `installed (${cl.count} events)` : "not installed"}   ~/.claude/settings.json`);
-  console.log(`  agy       ${agyInstalled ? "installed" : "not installed"}   ~/.gemini/config/hooks.json`);
+  console.log(`  agy       ${agyInstalled ? (agyGate ? "installed (+ gate)" : "installed") : "not installed"}   ~/.gemini/config/hooks.json`);
   console.log(`  gemini    ${gm.count > 0 ? `installed (${gm.count} events)` : "not installed"}   ~/.gemini/settings.json`);
   console.log(`  opencode  ${oc ? "installed" : "not installed"}   ~/.config/opencode/plugins/pocketdeck.js`);
 
@@ -292,7 +303,7 @@ async function cmdInstallRemote(sshHost: string, targets: TargetHarness[], opts:
 
   const files: string[] = [];
   if (targets.includes("claude")) files.push("claude-hook.sh", "claude-gate.sh");
-  if (targets.includes("agy")) files.push("agy-hook.sh");
+  if (targets.includes("agy")) files.push("agy-hook.sh", "agy-gate.sh");
   if (targets.includes("gemini")) files.push("gemini-hook.sh", "gemini-gate.sh");
   if (targets.includes("opencode")) files.push("opencode-plugin.js");
   for (const f of files) {
@@ -357,10 +368,14 @@ if "agy" in targets:
     p = os.path.join(home, ".gemini", "config", "hooks.json")
     s = load(p)
     h = {"type": "command", "command": os.path.join(base, "agy-hook.sh"), "timeout": 3}
+    pre = [{"matcher": "ask_question", "hooks": [h]}]
+    if gate:
+        pre.append({"matcher": "run_command", "hooks": [{"type": "command", "command": os.path.join(base, "agy-gate.sh"), "timeout": 35}]})
     s["pocketdeck"] = {
         "enabled": True,
         "SessionStart": [h],
         "PreInvocation": [h],
+        "PreToolUse": pre,
         "PostToolUse": [{"matcher": "*", "hooks": [h]}],
         "PostInvocation": [h],
         "Stop": [h],
@@ -442,10 +457,10 @@ function usage() {
   console.log(`pd agents: install and test agent harness hooks (docs/agents/README.md)
 
   pd agents status
-  pd agents install <claude|gemini|opencode|all> [--gate]
-  pd agents uninstall <claude|gemini|opencode|all>
-  pd agents install-remote <ssh-host> <claude|gemini|opencode|all> [--gate] [--url <url>] [--token <tok>]
-  pd agents test [--harness claude|gemini|opencode|custom] [--host <name>] [--url <url>] [--token <tok>]`);
+  pd agents install <claude|agy|gemini|opencode|all> [--gate]
+  pd agents uninstall <claude|agy|gemini|opencode|all>
+  pd agents install-remote <ssh-host> <claude|agy|gemini|opencode|all> [--gate] [--url <url>] [--token <tok>]
+  pd agents test [--harness claude|agy|gemini|opencode|custom] [--host <name>] [--url <url>] [--token <tok>]`);
 }
 
 if (import.meta.main) {

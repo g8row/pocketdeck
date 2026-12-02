@@ -202,17 +202,21 @@ function subLine(raw: string, tool: string, input: any, summary: string): string
   return `${tool}${summary ? ` · ${summary}` : ""}`;
 }
 
-/** AskUserQuestion input → what the tablet needs (clipped; answers go back by index). */
+/** AskUserQuestion / ask_question input → what the tablet needs (clipped; answers go back by index). */
 export function questionsOf(input: any): Question[] {
   const qs = Array.isArray(input?.questions) ? input.questions : [];
   return qs.slice(0, 4).map((q: any) => ({
     q: clip(q?.question ?? q?.q, 200),
     header: clip(q?.header, 24),
-    multi: q?.multiSelect === true || q?.multi === true,
-    options: (Array.isArray(q?.options) ? q.options : []).slice(0, 4).map((o: any) => ({
-      label: clip(o?.label, 60),
-      desc: clip(o?.description ?? o?.desc, 100),
-    })),
+    multi: q?.multiSelect === true || q?.multi === true || q?.is_multi_select === true,
+    options: (Array.isArray(q?.options) ? q.options : []).slice(0, 4).map((o: any) =>
+      typeof o === "string"
+        ? { label: clip(o, 60), desc: "" }
+        : {
+            label: clip(o?.label, 60),
+            desc: clip(o?.description ?? o?.desc, 100),
+          },
+    ),
   }));
 }
 
@@ -693,12 +697,26 @@ function heldFor(id: string, held: Held[], now: number) {
   const p = held.find((h) => h.session === id);
   if (!p) return null;
   const input = p.input ?? {};
+  const cmdStr =
+    typeof input.CommandLine === "string"
+      ? input.CommandLine
+      : typeof input.command === "string"
+        ? input.command
+        : typeof input.cmd === "string"
+          ? input.cmd
+          : p.summary;
+  const whyStr =
+    typeof input.toolSummary === "string"
+      ? input.toolSummary
+      : typeof input.description === "string"
+        ? input.description
+        : "";
   return {
     id: p.id,
     kind: KIND[p.toolRaw ?? ""] ?? "permission",
     tool: p.tool,
-    command: clip(typeof input.command === "string" ? input.command : typeof input.cmd === "string" ? input.cmd : p.summary, 400),
-    why: clip(typeof input.description === "string" ? input.description : "", 120),
+    command: clip(cmdStr, 400),
+    why: clip(whyStr, 120),
     left: Math.max(0, Math.ceil((p.expires - now) / 1000)),
   };
 }
