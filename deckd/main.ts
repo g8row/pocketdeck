@@ -179,13 +179,13 @@ const claudeActions: Record<string, (s: { cwd: string; id: string; name: string 
 };
 
 /** A tile tap: focus.* builtins drive deckd's own timer; the rest run on the Mac. */
-async function runTile(t: Tile): Promise<{ ok: boolean; error?: string }> {
+async function runTile(t: Tile, args?: unknown): Promise<{ ok: boolean; error?: string }> {
   if (t.action.type === "builtin" && t.action.id.startsWith("focus.")) {
-    focus = focusAction(focus, t.action.id, undefined, cfg.focus.minutes);
+    focus = focusAction(focus, t.action.id, args, cfg.focus.minutes);
     setState("focus", focusState(focus));
     return { ok: true };
   }
-  return runAction(t.action, actions);
+  return runAction(t.action, actions, 30_000, args);
 }
 
 /** MUSIC page controls with arguments; each pushes the new music state right away. */
@@ -218,7 +218,7 @@ async function runTabletAction(id: string, args: any): Promise<void> {
   }
   const tile = cfg.tiles.find((t) => t.id === id);
   if (tile) {
-    const r = await runTile(tile);
+    const r = await runTile(tile, args);
     if (!r.ok) log(`tile ${id} failed: ${r.error}`);
     refreshDeck().catch(() => {}); // show the new state (caffeine, mic…) now, not in 5 s
     return;

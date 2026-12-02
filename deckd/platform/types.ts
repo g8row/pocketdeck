@@ -27,6 +27,8 @@ export interface HostState {
   dnd?: boolean | null;
   /** Night Light on. */
   nightLight?: boolean | null;
+  /** Display brightness 0–100; undefined/null = not available. */
+  brightness?: number | null;
 }
 
 export type Builtin = (args?: unknown) => Promise<unknown>;

@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { displaysAsleep, editorCommand, lockedHint, memFromMeminfo, memInfoFromMeminfo, parsePactl, parseWpctl, pickSource, pickWindow, terminalArgv } from "../platform/linux.ts";
+import { displaysAsleep, editorCommand, lockedHint, memFromMeminfo, memInfoFromMeminfo, parseBrightnessctl, parseBusInt, parsePactl, parseWpctl, pctFromRatio, pickSource, pickWindow, rawFromPct, terminalArgv } from "../platform/linux.ts";
 import { methodCall, parseMessages } from "../platform/dbus.ts";
 import { fromGetAll, loopToRepeat, nextLoop, shortPlayer, toMusic, volumePct } from "../providers/mpris.ts";
 import { parseTablet } from "../providers/tablet.ts";
@@ -205,6 +205,18 @@ describe("host screen (linux)", () => {
   test("memory in bytes from /proc/meminfo", () => {
     expect(memInfoFromMeminfo("MemTotal:  16000000 kB\nMemFree: 1 kB\nMemAvailable:  6000000 kB\n")).toEqual({ used: 10_000_000 * 1024, total: 16_000_000 * 1024 });
     expect(memInfoFromMeminfo("")).toBeNull();
+  });
+  test("display brightness parsers", () => {
+    expect(parseBusInt("i 72\n")).toBe(72);
+    expect(parseBusInt("i -1\n")).toBe(-1);
+    expect(parseBusInt("u 500\n")).toBe(500);
+    expect(parseBusInt("s \"nope\"")).toBeNull();
+    expect(parseBrightnessctl("intel_backlight,backlight,4500,45%,10000\n")).toBe(45);
+    expect(parseBrightnessctl("")).toBeNull();
+    expect(pctFromRatio(300, 1000)).toBe(30);
+    expect(pctFromRatio(0, 0)).toBeNull();
+    expect(rawFromPct(75, 10000)).toBe(7500);
+    expect(rawFromPct(120, 255)).toBe(255);
   });
 });
 

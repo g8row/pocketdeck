@@ -47,17 +47,25 @@ describe("desk config", () => {
       tiles: [
         { label: "A", icon: "cup", iconOn: "nope", w: 2, h: 9, group: " g ", fill: true, shape: "circle", action: { type: "shell", cmd: "x" } },
         { label: "B", icon: "nope", w: 1.5, h: 1, fill: "yes", shape: "star", action: { type: "shell", cmd: "x" } },
+        { label: "C", icon: "brightness", w: 2, shape: "slider", look: "term", action: { type: "builtin", id: "brightness.set" } },
       ],
     });
-    const [a, b] = c.tiles;
+    const [a, b, d] = c.tiles;
     expect([a?.icon, a?.iconOn, a?.w, a?.h, a?.group, a?.fill, a?.shape]).toEqual(["cup", undefined, 2, 3, "g", true, "circle"]);
     expect(b).toEqual({ id: "b", label: "B", color: "zinc", action: { type: "shell", cmd: "x" } });
+    expect([d?.icon, d?.w, d?.shape, d?.look]).toEqual(["brightness", 2, "slider", "term"]);
   });
-  test("default deck is the rail: volume pill first, the lock / sleep pair last", () => {
+  test("default deck is the rail: volume pill first, dnd 1x1 + caffeine + brightness slider, lock / sleep pair last", () => {
     const t = defaultConfig().tiles;
     expect(t.slice(0, 2).map((x) => [x.id, x.group])).toEqual([["vol.up", "volume"], ["vol.down", "volume"]]);
     expect(t[0]?.h).toBe(3);
     expect(t.slice(-2).map((x) => [x.id, x.group])).toEqual([["lock", "away"], ["display.sleep", "away"]]);
+    expect(t.find((x) => x.id === "dnd.toggle")?.w).toBeUndefined();
+    expect(t.find((x) => x.id === "open.terminal")).toBeUndefined();
+    const cafIdx = t.findIndex((x) => x.id === "caffeine.toggle");
+    const dndIdx = t.findIndex((x) => x.id === "dnd.toggle");
+    expect(cafIdx).toBe(dndIdx + 1);
+    expect(t.find((x) => x.id === "brightness.set")).toMatchObject({ w: 2, shape: "slider", look: "term", icon: "brightness" });
     expect(t.every((x) => x.icon)).toBe(true);
     expect(normalizeConfig(defaultConfig())).toEqual(defaultConfig()); // defaults survive normalize
   });
@@ -117,8 +125,10 @@ describe("runner", () => {
     const bad = await runAction({ type: "shell", cmd: "echo nope >&2; exit 3" }, {});
     expect(bad).toEqual({ ok: false, error: "nope" });
     let hit = 0;
-    expect(await runAction({ type: "builtin", id: "x" }, { x: async () => hit++ })).toEqual({ ok: true });
+    let gotArgs: unknown;
+    expect(await runAction({ type: "builtin", id: "x" }, { x: async (a) => { hit++; gotArgs = a; } }, 30_000, { v: 65 })).toEqual({ ok: true });
     expect(hit).toBe(1);
+    expect(gotArgs).toEqual({ v: 65 });
     expect((await runAction({ type: "builtin", id: "zz" }, {})).ok).toBe(false);
   });
 });

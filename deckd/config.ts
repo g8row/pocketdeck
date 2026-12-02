@@ -23,7 +23,7 @@ export interface TileDef {
   group?: string;
   /** Always draw filled with the tile colour (else only while "on"). */
   fill?: boolean;
-  shape?: "circle";
+  shape?: "circle" | "slider";
   /** "term": square frame + mono text (terminal style) instead of the rounded tile. */
   look?: "term";
   sub?: string;
@@ -38,9 +38,9 @@ export const tiles: TileDef[] = [
   { id: "vol.up", label: "Vol +", color: "zinc", icon: "vol-up", group: "volume", h: 3 },
   { id: "vol.down", label: "Vol −", color: "zinc", icon: "vol-down", group: "volume" },
   { id: "mic.toggle", label: "Mic", color: "rose", icon: "mic", iconOn: "mic-off", h: 2, shape: "circle" },
-  { id: "dnd.toggle", label: "DND", color: "violet", icon: "bell-off", w: 2, look: "term" },
+  { id: "dnd.toggle", label: "DND", color: "violet", icon: "bell-off", look: "term" },
   { id: "caffeine.toggle", label: "Caffeine", color: "latte", icon: "cup" },
-  { id: "open.terminal", label: "Terminal", color: "blue", icon: "terminal", look: "term" },
+  { id: "brightness.set", label: "Bright", color: "amber", icon: "brightness", w: 2, shape: "slider", look: "term" },
   { id: "screenshot", label: "Screenshot", color: "emerald", icon: "crop" },
   { id: "nightlight.toggle", label: "Night", color: "amber", icon: "moon", look: "term" },
   { id: "lock", label: "Lock", color: "violet", icon: "lock", group: "away", fill: true },
@@ -78,4 +78,5 @@ export const builtinState: Record<string, (m: HostState) => LiveTile> = {
   "caffeine.toggle": (m) => (m.caffeine ? { sub: "awake", on: true } : { sub: "off", on: false }),
   "dnd.toggle": (m) => (m.dnd ? { sub: "quiet", on: true } : { sub: "off", on: false }),
   "nightlight.toggle": (m) => (m.nightLight ? { sub: "warm", on: true } : { sub: "off", on: false }),
+  "brightness.set": (m) => (typeof m.brightness === "number" ? { level: m.brightness, sub: `${m.brightness}%`, on: m.brightness > 0 } : { sub: "n/a", on: false }),
 };

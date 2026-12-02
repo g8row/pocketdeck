@@ -17,12 +17,30 @@ if application "Caffeine" is running then
 end if
 return ((output volume of v) as text) & "," & ((input volume of v) as text) & "," & ((output muted of v) as text) & "," & c`;
 
+const has = (cmd: string) => !!Bun.which(cmd);
+
+async function readBrightness(): Promise<number | null> {
+  if (!has("brightness")) return null;
+  const r = await $`brightness -l`.quiet().nothrow();
+  const m = /brightness\s+([\d.]+)/.exec(r.stdout.toString());
+  return m ? Math.max(0, Math.min(100, Math.round(Number(m[1]) * 100))) : null;
+}
+
+async function setBrightness(args: unknown): Promise<void> {
+  if (!has("brightness")) return;
+  const raw = typeof args === "object" && args !== null ? (args as { v?: unknown }).v : args;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return;
+  const frac = (Math.max(0, Math.min(100, Math.round(n))) / 100).toFixed(2);
+  await $`brightness ${frac}`.quiet().nothrow();
+}
+
 async function readState(): Promise<HostState | null> {
-  const r = await osa(STATE);
+  const [r, brightness] = await Promise.all([osa(STATE), readBrightness().catch(() => null)]);
   const [out, input, muted, caf] = r.stdout.toString().trim().split(",");
   if (out === undefined || input === undefined) return null;
   const inp = Number(input) || 0;
-  return { out: Number(out) || 0, input: inp, muted: muted === "true", micMuted: inp === 0, caffeine: caf === "none" ? null : caf === "true" };
+  return { out: Number(out) || 0, input: inp, muted: muted === "true", micMuted: inp === 0, caffeine: caf === "none" ? null : caf === "true", brightness };
 }
 
 let micRestore = 75;
@@ -96,6 +114,7 @@ export const darwin: Host = {
     turn on
   end if
 end tell`),
+    "brightness.set": setBrightness,
     "music.toggle": () => osa('tell application "Music" to playpause'),
     "music.next": () => osa('tell application "Music" to next track'),
     "music.prev": () => osa('tell application "Music" to previous track'),
@@ -112,6 +131,7 @@ end tell`),
     lock: "lock the screen",
     "display.sleep": "sleep the display",
     "caffeine.toggle": "Caffeine on / off (keeps the Mac awake)",
+    "brightness.set": "set display brightness (0–100; requires `brightness` CLI)",
     "music.toggle": "Music play / pause",
     "music.next": "Music next track",
     "music.prev": "Music previous track",

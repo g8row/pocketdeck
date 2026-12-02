@@ -249,7 +249,120 @@ function follow(argv: string[], hit: (line: string) => boolean, changed: () => v
 function watch(changed: () => void): void {
   follow(["pactl", "subscribe"], (l) => /'(change|new|remove)' on (sink|source|server)/.test(l), changed);
   const props = (path: string) => `type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='${path}'`;
-  follow(["dbus-monitor", "--session", props("/org/freedesktop/Notifications"), props("/org/kde/KWin/NightLight")], (l) => l.startsWith("signal"), changed);
+  follow(
+    [
+      "dbus-monitor",
+      "--session",
+      props("/org/freedesktop/Notifications"),
+      props("/org/kde/KWin/NightLight"),
+      ...(isKDE ? ["type='signal',path='/org/kde/Solid/PowerManagement/Actions/BrightnessControl'"] : []),
+      ...(isGNOME ? [props("/org/gnome/SettingsDaemon/Power")] : []),
+    ],
+    (l) => l.startsWith("signal"),
+    changed,
+  );
+}
+
+// ---- Display brightness (KDE PowerDevil, GNOME SettingsDaemon, brightnessctl, sysfs + logind) ----
+
+const clampPct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+
+/** `busctl` integer reply (`i 42` or `u 42`) → number, or null. */
+export function parseBusInt(out: string): number | null {
+  const m = /^[iu]\s+(-?\d+)/.exec(out.trim());
+  return m ? Number(m[1]) : null;
+}
+
+/** `brightnessctl -m` (`intel_backlight,backlight,4500,45%,10000`) → percent 0–100. */
+export function parseBrightnessctl(out: string): number | null {
+  const m = /^[^,\n]+,[^,\n]+,\d+,(\d+)%,\d+/m.exec(out.trim());
+  return m ? clampPct(Number(m[1])) : null;
+}
+
+export function pctFromRatio(cur: number, max: number): number | null {
+  return Number.isFinite(cur) && Number.isFinite(max) && max > 0 ? clampPct((cur / max) * 100) : null;
+}
+
+export function rawFromPct(pct: number, max: number): number {
+  return Math.max(0, Math.min(max, Math.round((clampPct(pct) / 100) * max)));
+}
+
+const KDE_BRIGHT = [
+  "org.kde.Solid.PowerManagement",
+  "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+  "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
+] as const;
+const GNOME_BRIGHT = [
+  "org.gnome.SettingsDaemon.Power",
+  "/org/gnome/SettingsDaemon/Power",
+  "org.gnome.SettingsDaemon.Power.Screen",
+] as const;
+
+async function busCallInt(dest: string, path: string, iface: string, member: string): Promise<number | null> {
+  if (!has("busctl")) return null;
+  const r = await $`busctl --user call ${dest} ${path} ${iface} ${member}`.quiet().nothrow();
+  return r.exitCode === 0 ? parseBusInt(r.stdout.toString()) : null;
+}
+
+function sysfsBacklight(): { name: string; cur: number; max: number } | null {
+  try {
+    for (const name of readdirSync("/sys/class/backlight")) {
+      const dir = `/sys/class/backlight/${name}`;
+      const cur = Number(readFileSync(`${dir}/brightness`, "utf8").trim());
+      const max = Number(readFileSync(`${dir}/max_brightness`, "utf8").trim());
+      if (Number.isFinite(cur) && Number.isFinite(max) && max > 0) return { name, cur, max };
+    }
+  } catch {}
+  return null;
+}
+
+async function readBrightness(): Promise<number | null> {
+  if (isKDE && has("busctl")) {
+    const [cur, max] = await Promise.all([
+      busCallInt(...KDE_BRIGHT, "brightness"),
+      busCallInt(...KDE_BRIGHT, "brightnessMax"),
+    ]);
+    const pct = cur !== null && max !== null ? pctFromRatio(cur, max) : null;
+    if (pct !== null) return pct;
+  }
+  if (isGNOME && has("busctl")) {
+    const r = await $`busctl --user get-property ${GNOME_BRIGHT[0]} ${GNOME_BRIGHT[1]} ${GNOME_BRIGHT[2]} Brightness`.quiet().nothrow();
+    const v = r.exitCode === 0 ? parseBusInt(r.stdout.toString()) : null;
+    if (v !== null && v >= 0) return clampPct(v);
+  }
+  if (has("brightnessctl")) {
+    const r = await $`brightnessctl -m`.quiet().nothrow();
+    const pct = r.exitCode === 0 ? parseBrightnessctl(r.stdout.toString()) : null;
+    if (pct !== null) return pct;
+  }
+  const sys = sysfsBacklight();
+  return sys ? pctFromRatio(sys.cur, sys.max) : null;
+}
+
+async function setBrightness(args: unknown): Promise<void> {
+  const raw = typeof args === "object" && args !== null ? (args as { v?: unknown }).v : args;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return;
+  const pct = clampPct(n);
+  if (isKDE && has("busctl")) {
+    const max = await busCallInt(...KDE_BRIGHT, "brightnessMax");
+    if (max !== null && max > 0) {
+      const r = await $`busctl --user call ${KDE_BRIGHT[0]} ${KDE_BRIGHT[1]} ${KDE_BRIGHT[2]} setBrightness i ${rawFromPct(pct, max)}`.quiet().nothrow();
+      if (r.exitCode === 0) return;
+    }
+  }
+  if (isGNOME && has("busctl")) {
+    const r = await $`busctl --user set-property ${GNOME_BRIGHT[0]} ${GNOME_BRIGHT[1]} ${GNOME_BRIGHT[2]} Brightness i ${pct}`.quiet().nothrow();
+    if (r.exitCode === 0) return;
+  }
+  if (has("brightnessctl")) {
+    const r = await $`brightnessctl set ${pct}% -q`.quiet().nothrow();
+    if (r.exitCode === 0) return;
+  }
+  const sys = sysfsBacklight();
+  if (sys && has("busctl")) {
+    await $`busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu backlight ${sys.name} ${rawFromPct(pct, sys.max)}`.quiet().nothrow();
+  }
 }
 
 // ---- Night Light (KWin): KWin's own inhibit only pauses a configured Night Light, so this flips the setting ----
@@ -559,7 +672,11 @@ async function screen(): Promise<ScreenState> {
 // ---- the host -------------------------------------------------------------------------
 
 async function readState(): Promise<HostState | null> {
-  const [out, inp] = await Promise.all([getVol("sink"), getVol("source")]);
+  const [out, inp, brightness] = await Promise.all([
+    getVol("sink"),
+    getVol("source"),
+    readBrightness().catch(() => null),
+  ]);
   if (!out) return null;
   return {
     out: out[0],
@@ -569,6 +686,7 @@ async function readState(): Promise<HostState | null> {
     caffeine: canCaffeine() ? caffeineOn() : null,
     dnd: await dndState().catch(() => null),
     nightLight: await nightState().catch(() => null),
+    brightness,
   };
 }
 
@@ -619,6 +737,7 @@ export const linux: Host = {
     "caffeine.toggle": caffeineToggle,
     "dnd.toggle": dndToggle,
     "nightlight.toggle": nightToggle,
+    "brightness.set": setBrightness,
     "music.toggle": () => mpris.control("PlayPause"),
     "music.next": () => mpris.control("Next"),
     "music.prev": () => mpris.control("Previous"),
@@ -635,6 +754,7 @@ export const linux: Host = {
     "display.sleep": "turn the monitors off",
     "dnd.toggle": "Do Not Disturb on / off (holds notifications back)",
     "nightlight.toggle": "Night Light on / off (KDE)",
+    "brightness.set": "set display brightness (0–100)",
     "screenshot": "pick a region, copy it to the clipboard",
     "caffeine.toggle": "caffeine on / off (blocks idle + sleep while deckd runs)",
     "music.toggle": "media play / pause (MPRIS)",

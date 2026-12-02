@@ -82,11 +82,12 @@ export async function runAction(
   a: TileAction,
   builtins: Record<string, (args?: unknown) => Promise<unknown>>,
   timeoutMs = 30_000,
+  args?: unknown,
 ): Promise<{ ok: boolean; error?: string }> {
   if (a.type === "builtin") {
     const fn = builtins[a.id];
     if (!fn) return { ok: false, error: `unknown builtin ${a.id}` };
-    await fn();
+    await fn(args);
     return { ok: true };
   }
   let argv = actionArgv(a);

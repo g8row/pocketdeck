@@ -188,7 +188,28 @@ function renderTiles() {
         }
         return;
       }
-      if (t.shape === "circle") {
+      if (t.shape === "slider") {
+        el.classList.add("term", "sl");
+        const pct = typeof t.level === "number" ? Math.max(0, Math.min(100, Math.round(t.level))) : null;
+        el.style.borderColor = pct !== null && pct > 0 ? color : "#3a3a3a";
+        const top = document.createElement("span");
+        top.className = "sl-top";
+        top.innerHTML = `<span class="sl-ttl"></span><span class="sl-val"></span>`;
+        top.children[0].textContent = t.label.toLowerCase();
+        top.children[0].style.color = pct !== null && pct > 0 ? color : "#8a8a8a";
+        top.children[1].textContent = pct !== null ? `${pct}%` : (t.sub || "n/a");
+        const row = document.createElement("span");
+        row.className = "sl-row";
+        const cells = 18;
+        const lit = pct !== null ? Math.round((pct / 100) * cells) : 0;
+        const bar = document.createElement("span");
+        bar.className = "sl-bar";
+        bar.innerHTML = `<span style="color:${color}"></span><span style="color:#3a3a3a"></span>`;
+        bar.children[0].textContent = "█".repeat(lit);
+        bar.children[1].textContent = "░".repeat(cells - lit);
+        row.append(icon(ic, false), bar);
+        el.append(top, row);
+      } else if (t.shape === "circle") {
         el.classList.add("circ");
         const d = Math.min(b.w, b.h) - 6; // as the tablet: never wider than its cell
         el.style.width = el.style.height = `calc(var(--px) * ${d})`;
@@ -237,7 +258,7 @@ function renderTiles() {
 const pick = (l) => {
   const o = {};
   if (!l) return o;
-  for (const k of ["on", "sub", "live"]) if (l[k] !== undefined && l[k] !== null) o[k] = l[k];
+  for (const k of ["on", "sub", "live", "level"]) if (l[k] !== undefined && l[k] !== null) o[k] = l[k];
   return o;
 };
 $("addtile").onclick = () => {
@@ -272,6 +293,7 @@ function openEditor() {
   $("f-group").value = t.group || "";
   $("f-fill").checked = !!t.fill;
   $("f-circle").checked = t.shape === "circle";
+  $("f-slider").checked = t.shape === "slider";
   $("f-term").checked = t.look === "term";
   // AppleScript / Shortcuts only run on macOS: offer them there (or when a tile already uses one)
   for (const o of $("f-type").options) o.hidden = meta.platform !== "darwin" && (o.value === "applescript" || o.value === "shortcut") && o.value !== t.action.type;
@@ -305,7 +327,8 @@ $("f-icon").onchange = (e) => setOpt("icon", e.target.value);
 $("f-iconon").onchange = (e) => setOpt("iconOn", e.target.value);
 $("f-group").oninput = (e) => setOpt("group", e.target.value.trim());
 $("f-fill").onchange = (e) => setOpt("fill", e.target.checked);
-$("f-circle").onchange = (e) => setOpt("shape", e.target.checked ? "circle" : "");
+$("f-circle").onchange = (e) => { if (e.target.checked) $("f-slider").checked = false; setOpt("shape", e.target.checked ? "circle" : ""); };
+$("f-slider").onchange = (e) => { if (e.target.checked) $("f-circle").checked = false; setOpt("shape", e.target.checked ? "slider" : ""); };
 $("f-term").onchange = (e) => setOpt("look", e.target.checked ? "term" : "");
 $("f-size").onchange = (e) => {
   const [w, h] = e.target.value.split("x").map(Number);

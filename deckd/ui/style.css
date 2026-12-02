@@ -82,6 +82,10 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-
 .screen .itile{width:100%;border-radius:calc(var(--px)*22);background:#141414;box-shadow:inset 0 0 0 1px #222}
 .screen .mark{position:absolute;top:calc(var(--px)*10);right:calc(var(--px)*10);width:calc(var(--px)*7);height:calc(var(--px)*7);border-radius:2px;transform:rotate(30deg)}
 .screen .lvl{flex:none;height:calc(var(--px)*24);border-radius:calc(var(--px)*8);background:#141414;display:flex;align-items:center;justify-content:center;font:500 calc(var(--px)*12) var(--mono);color:#ededed}
+.screen .sl{width:100%;flex-direction:column;justify-content:center;align-items:stretch;gap:calc(var(--px)*6);padding:calc(var(--px)*10);background:#070707;border:1px solid #3a3a3a;border-radius:0}
+.screen .sl-top{display:flex;justify-content:space-between;font:700 calc(var(--px)*12) var(--mono);color:var(--mute)}
+.screen .sl-row{display:flex;align-items:center;gap:calc(var(--px)*8)}
+.screen .sl-bar{font:700 calc(var(--px)*12)/1 var(--mono);letter-spacing:0;white-space:nowrap}
 .screen .fill{color:#101010}
 .screen .fill .t2{color:#3a3a3a}
 .deckbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
