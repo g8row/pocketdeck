@@ -1,0 +1,41 @@
+# Maintainer: PocketDeck contributors
+pkgname=pocketdeck
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Lightweight desk display companion and customizer for PocketDeck"
+arch=('x86_64' 'aarch64')
+url="https://github.com/g8row/pocketdeck"
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'openssh')
+makedepends=('bun-bin' 'rust' 'cargo')
+
+build() {
+  cd "$startdir/../.."
+  bun install --cwd app
+  bun app/scripts/gen-icons.ts
+  bun app/scripts/build-sidecar.ts
+  cd app
+  bun run tauri build --no-bundle
+}
+
+package() {
+  cd "$startdir/../.."
+  install -Dm755 "app/src-tauri/target/release/pocketdeck" "$pkgdir/usr/bin/pocketdeck"
+  install -Dm755 app/src-tauri/binaries/deckd-* "$pkgdir/usr/bin/deckd"
+  install -dm755 "$pkgdir/usr/lib/pocketdeck"
+  cp -r app/src-tauri/resources/ui "$pkgdir/usr/lib/pocketdeck/ui"
+  cp -r app/src-tauri/resources/icons "$pkgdir/usr/lib/pocketdeck/icons"
+  install -Dm644 "app/src-tauri/icons/128x128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/pocketdeck.png"
+  install -Dm644 "app/src-tauri/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/pocketdeck.png"
+  install -Dm644 "app/packaging/pocketdeck.service" "$pkgdir/usr/lib/systemd/user/pocketdeck.service"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/pocketdeck.desktop" <<'EOF'
+[Desktop Entry]
+Name=PocketDeck
+Comment=Lightweight desk display companion and customizer
+Exec=/usr/bin/pocketdeck
+Icon=pocketdeck
+Terminal=false
+Type=Application
+Categories=Utility;
+EOF
+}

@@ -15,6 +15,7 @@ device/**/*.img
 device/**/*.gz
 deckd/deckd.log
 deckd/deskd.log
+deckd/usage-remote.jsonl
 device/stock/*.raw
 device/stock/Image
 *.apk
@@ -43,3 +44,8 @@ device/wcn-tools/wmt_loader
 CLAUDE.local.md
 .private-patterns
 .worktrees/
+app/src-tauri/target/
+app/src-tauri/binaries/
+app/src-tauri/resources/
+app/src-tauri/gen/
+app/bun.lock

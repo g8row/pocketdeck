@@ -57,6 +57,7 @@ are configured in **Deck Studio**, a small web app deckd serves on localhost.
 | [`pd`](pd) | the command line: build, install, deploy, state, reboot, recovery helpers |
 | [`device/`](docs/dev/workflow.md#where-things-are) | everything flashed to the tablet: DTS, kernel patches, WiFi driver, U-Boot, initramfs, rootfs, Mesa |
 | [`deckd/`](deckd/README.md) | the host daemon, Deck Studio, Claude Code hooks |
+| [`app/`](app/README.md) | lightweight Tauri v2 desktop app (native statusbar tray + Customizer + Linux/macOS installers) |
 | [`pocketjs/`](https://github.com/g8row/pocketjs/tree/android-host) | submodule: the UI framework, the host (`hosts/android` also builds the Linux binary), the deck app (`apps/desk`) |
 | [`tools/`](tools) | host scripts behind `pd` |
 | [`docs/`](docs/index.md) | install path, architecture, hardware status and research, dev notes |

@@ -1,0 +1,16 @@
+{
+  "name": "pocketdeck-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "icons": "bun scripts/gen-icons.ts",
+    "sidecar": "bun scripts/build-sidecar.ts",
+    "tauri": "tauri",
+    "dev": "bun scripts/gen-icons.ts && tauri dev",
+    "build": "bun scripts/gen-icons.ts && bun scripts/build-sidecar.ts && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}
