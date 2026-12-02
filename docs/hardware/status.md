@@ -86,6 +86,9 @@ Research notes: [display](research-display.md), [power/charger/sensors](research
 - 2026-11-24: mask and learner **off** (`POCKETJS_TOUCH_MASK=""`, `POCKETJS_TOUCH_LEARN=0`): the learner also masked
   real taps (~10 quick taps on one button within a minute). 12 of 12 identical injected taps now arrive. The stale
   filter (3 s) stays; turn the other two back on in `/etc/conf.d/pocketdeck-ui` if phantoms return.
+- 2026-11-26: ghost touches back. 15 min idle capture: 8 contacts, all on a new line at raw x 501–505, y 7–118
+  (logical x 0–60, y 47–50), none in the old rects. Mask `370,0,470,125;0,105,15,130;497,0,510,125` and learner **on** (live on the
+  tablet, `ae95761` + conf change). The learner's real-tap caveat above still applies.
 
 ## Panel damage (dead pixels, crack)
 Mapped 2026-11-23 by photographing `tools/panel-grid.py grid` (UI logical units, 512×300, nav included). All damage
