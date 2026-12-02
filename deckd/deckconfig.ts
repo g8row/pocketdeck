@@ -4,21 +4,28 @@
 // the tablet as the `layout` and `deck` state. Missing or broken files fall
 // back to the defaults below (built from config.ts), so a fresh checkout works.
 
-import { existsSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
+import os from "node:os";
+import { dirname, join } from "node:path";
 import { env } from "./env.ts";
 import { tiles as defaultTiles } from "./config.ts";
 
 export const PANES = {
   board: "host cpu / ram with 1m · 10m · 1h history, tablet battery",
   deck: "tappable action tiles",
-  claude: "claude code sessions, detail, timeline, approvals",
-  usage: "claude usage: today by hour, the last 7 days by day, projects",
+  agents: "coding agents (local & ssh): sessions, replies, approvals",
+  usage: "agent token usage: today by hour, the last 7 days, projects & hosts",
   music: "now playing (apple music / mpris): art, seek, shuffle, repeat, volume",
   settings: "the tablet itself: brightness, wifi, battery, boot slot",
 } as const;
-/** Pane ids from before the redesign → their replacement (null = gone). */
-export const LEGACY_PANES: Record<string, PaneId | null> = { home: "board", pulse: null, focus: null, system: null };
+/** Pane ids from earlier versions → their replacement (null = gone). */
+export const LEGACY_PANES: Record<string, PaneId | null> = {
+  home: "board",
+  claude: "agents",
+  pulse: null,
+  focus: null,
+  system: null,
+};
 export type PaneId = keyof typeof PANES;
 
 export const COLORS = ["blue", "violet", "emerald", "amber", "rose", "latte", "zinc"] as const;
@@ -70,36 +77,55 @@ export interface Tile {
   action: TileAction;
 }
 
+export interface AgentsConfig {
+  /** Flash the tablet when a session needs you. */
+  flash: boolean;
+  /** Also play a quiet system sound on the computer. */
+  sound: boolean;
+  /** Hold permission prompts for a tablet allow/deny before falling back. */
+  approvals: boolean;
+  approvalTimeoutSec: number;
+  /** App used by "open in editor" (macOS app name, or on Linux a command such as code / zed). */
+  editor: string;
+  /** Optional map of remote `hostname -s` → SSH config host alias (when they differ). */
+  sshHosts?: Record<string, string>;
+}
+
 export interface DeckConfig {
-  /** 2 = the redesigned pane ids (board, deck, claude, usage, music, settings). */
-  version: 2;
+  /** 3 = multi-machine AGENTS pane (`claude` migrated to `agents`). */
+  version: 3;
   panes: PaneId[];
   accent: string; // hex
   tiles: Tile[];
-  claude: {
-    /** Flash the tablet when a session needs you. */
-    flash: boolean;
-    /** Also play a quiet system sound on the computer. */
-    sound: boolean;
-    /** Hold permission prompts for a tablet allow/deny before falling back. */
-    approvals: boolean;
-    approvalTimeoutSec: number;
-    /** App used by "open in editor" (macOS app name, or on Linux a command such as code / zed). */
-    editor: string;
-  };
+  /** Kept alongside `agents` for Deck Studio / existing configs; mirrors `agents`. */
+  claude: AgentsConfig;
+  agents: AgentsConfig;
   focus: { minutes: number };
+  /** Optional transport overrides saved by the desktop app (omitted when using defaults/env). */
+  transport?: {
+    sshTarget?: string;
+    adb?: boolean;
+  };
 }
 
 export function defaultConfig(): DeckConfig {
+  const agents: AgentsConfig = {
+    flash: true,
+    sound: false,
+    approvals: true,
+    approvalTimeoutSec: 10,
+    editor: "Visual Studio Code",
+  };
   return {
-    version: 2,
+    version: 3,
     panes: Object.keys(PANES) as PaneId[],
     accent: ACCENTS.sky!,
     tiles: defaultTiles.map((t) => {
       const { sub: _sub, ...rest } = t;
       return { ...rest, action: { type: "builtin", id: t.id } as TileAction };
     }),
-    claude: { flash: true, sound: false, approvals: true, approvalTimeoutSec: 10, editor: "Visual Studio Code" },
+    claude: { ...agents },
+    agents: { ...agents },
     focus: { minutes: 25 },
   };
 }
@@ -188,27 +214,57 @@ export function normalizeConfig(raw: unknown): DeckConfig {
     });
     if (tiles.length >= 12) break;
   }
-  const c = r.claude && typeof r.claude === "object" ? r.claude : {};
+  const c = (r.agents && typeof r.agents === "object" ? r.agents : r.claude && typeof r.claude === "object" ? r.claude : {}) as Record<string, any>;
   const timeout = Number(c.approvalTimeoutSec);
   const minutes = Number(r.focus?.minutes);
+  const tr = r.transport && typeof r.transport === "object" ? (r.transport as Record<string, unknown>) : null;
+  const transport: DeckConfig["transport"] = {};
+  if (tr) {
+    const ssh = str(tr.sshTarget, 120).trim();
+    if (ssh) transport.sshTarget = ssh;
+    if (typeof tr.adb === "boolean") transport.adb = tr.adb;
+  }
+  const sshHosts: Record<string, string> = {};
+  if (c.sshHosts && typeof c.sshHosts === "object" && !Array.isArray(c.sshHosts)) {
+    for (const [k, v] of Object.entries(c.sshHosts)) {
+      const kk = str(k, 40).trim().toLowerCase();
+      const vv = str(v, 80).trim();
+      if (kk && vv) sshHosts[kk] = vv;
+    }
+  }
+  const agentsCfg: AgentsConfig = {
+    flash: typeof c.flash === "boolean" ? c.flash : d.agents.flash,
+    sound: typeof c.sound === "boolean" ? c.sound : d.agents.sound,
+    approvals: typeof c.approvals === "boolean" ? c.approvals : d.agents.approvals,
+    approvalTimeoutSec: Number.isFinite(timeout) ? Math.max(3, Math.min(25, Math.round(timeout))) : d.agents.approvalTimeoutSec,
+    editor: str(c.editor, 80).trim() || d.agents.editor,
+    ...(Object.keys(sshHosts).length ? { sshHosts } : {}),
+  };
   return {
-    version: 2,
+    version: 3,
     panes: panes.length ? panes : d.panes,
     accent: HEX.test(r.accent) ? r.accent.toLowerCase() : d.accent,
     tiles,
-    claude: {
-      flash: typeof c.flash === "boolean" ? c.flash : d.claude.flash,
-      sound: typeof c.sound === "boolean" ? c.sound : d.claude.sound,
-      approvals: typeof c.approvals === "boolean" ? c.approvals : d.claude.approvals,
-      approvalTimeoutSec: Number.isFinite(timeout) ? Math.max(3, Math.min(25, Math.round(timeout))) : d.claude.approvalTimeoutSec,
-      editor: str(c.editor, 80).trim() || d.claude.editor,
-    },
+    claude: { ...agentsCfg },
+    agents: { ...agentsCfg },
     focus: { minutes: Number.isFinite(minutes) ? Math.max(1, Math.min(180, Math.round(minutes))) : d.focus.minutes },
+    ...(Object.keys(transport).length ? { transport } : {}),
   };
 }
 
-/** deck.config.json next to this file; a desk.config.json from before the rename is taken over once. */
+/** OS-standard user config directory when running as a packaged desktop app (DECKD_APP_MODE=1). */
+export function appConfigDir(platform: string = process.platform, home = os.homedir(), xdg = process.env.XDG_CONFIG_HOME): string {
+  if (platform === "darwin") return join(home, "Library", "Application Support", "PocketDeck");
+  if (platform === "win32") return join(process.env.APPDATA ?? join(home, "AppData", "Roaming"), "PocketDeck");
+  return join(xdg || join(home, ".config"), "pocketdeck");
+}
+
+/** deck.config.json next to this file (or OS app config dir when DECKD_APP_MODE=1);
+ *  a desk.config.json from before the rename is taken over once. */
 function defaultConfigPath(): string {
+  if (env("APP_MODE") === "1") {
+    return join(appConfigDir(), "deck.config.json");
+  }
   const path = join(import.meta.dir, "deck.config.json");
   const old = join(import.meta.dir, "desk.config.json");
   if (!existsSync(path) && existsSync(old)) {
@@ -232,6 +288,7 @@ export function loadConfig(path = CONFIG_PATH): { config: DeckConfig; error?: st
 /** Atomic write (tmp + rename) so the watcher never reads half a file. */
 export function saveConfig(cfg: DeckConfig, path = CONFIG_PATH): DeckConfig {
   const norm = normalizeConfig(cfg);
+  mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
   writeFileSync(tmp, JSON.stringify(norm, null, 2) + "\n");
   renameSync(tmp, path);
@@ -241,7 +298,8 @@ export function saveConfig(cfg: DeckConfig, path = CONFIG_PATH): DeckConfig {
 /** Calls `onChange` (debounced) whenever the file changes on disk. */
 export function watchConfig(onChange: () => void, path = CONFIG_PATH): void {
   let t: ReturnType<typeof setTimeout> | undefined;
-  const dir = join(path, "..");
+  const dir = dirname(path);
+  mkdirSync(dir, { recursive: true });
   const name = path.slice(dir.length + 1);
   watch(dir, (_ev, file) => {
     if (file !== name) return;
@@ -252,5 +310,5 @@ export function watchConfig(onChange: () => void, path = CONFIG_PATH): void {
 
 /** What the tablet needs to lay itself out. */
 export function layoutState(cfg: DeckConfig) {
-  return { panes: cfg.panes, accent: cfg.accent, flash: cfg.claude.flash, approvals: cfg.claude.approvals };
+  return { panes: cfg.panes, accent: cfg.accent, flash: cfg.agents.flash, approvals: cfg.agents.approvals };
 }

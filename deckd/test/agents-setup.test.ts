@@ -1,0 +1,92 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  CLAUDE_EVENTS,
+  GEMINI_EVENTS,
+  installLocalHarness,
+  mergeClaudeSettings,
+  mergeGeminiSettings,
+  parseHarnesses,
+  removeClaudeSettings,
+  removeGeminiSettings,
+  uninstallLocalHarness,
+} from "../agents-setup.ts";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "deckd-setup-"));
+
+describe("agents-setup CLI", () => {
+  test("parseHarnesses validates single, comma-separated, and all", () => {
+    expect(parseHarnesses("all")).toEqual(["claude", "gemini", "opencode"]);
+    expect(parseHarnesses("gemini,opencode")).toEqual(["gemini", "opencode"]);
+    expect(parseHarnesses("claude")).toEqual(["claude"]);
+    expect(() => parseHarnesses("bogus")).toThrow();
+  });
+
+  test("Claude settings merge is idempotent and preserves unrelated user hooks", () => {
+    const orig = {
+      theme: "dark",
+      hooks: {
+        PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "/usr/local/bin/my-audit.sh" }] }],
+      },
+    };
+    const once = mergeClaudeSettings(orig, { hookCmd: "/p/claude-hook.sh", gateCmd: "/p/claude-gate.sh", gate: true });
+    const twice = mergeClaudeSettings(once, { hookCmd: "/p/claude-hook.sh", gateCmd: "/p/claude-gate.sh", gate: true });
+    expect(twice).toEqual(once);
+    expect(Object.keys((once.hooks as any) ?? {}).length).toBe(CLAUDE_EVENTS.length + 1);
+    expect((once.hooks as any).PreToolUse.length).toBe(2); // user hook + PocketDeck hook
+
+    const removed = removeClaudeSettings(once);
+    expect((removed.hooks as any).PreToolUse.length).toBe(1);
+    expect((removed.hooks as any).PreToolUse[0].hooks[0].command).toBe("/usr/local/bin/my-audit.sh");
+    expect((removed.hooks as any).PermissionRequest).toBeUndefined();
+  });
+
+  test("Gemini settings merge uses matcher '*' and ms timeouts, cleanly removable", () => {
+    const once = mergeGeminiSettings({}, { hookCmd: "/p/gemini-hook.sh", gateCmd: "/p/gemini-gate.sh", gate: true });
+    expect(Object.keys((once.hooks as any) ?? {}).length).toBe(GEMINI_EVENTS.length);
+    const bt = (once.hooks as any).BeforeTool[0];
+    expect(bt.matcher).toBe("*");
+    expect(bt.hooks[0].command).toBe("/p/gemini-gate.sh");
+    expect(bt.hooks[0].timeout).toBe(35000);
+
+    const removed = removeGeminiSettings(once);
+    expect(removed.hooks).toBeUndefined();
+  });
+
+  test("installLocalHarness and uninstallLocalHarness round-trip all 3 harnesses in a sandbox HOME", () => {
+    const home = tmp();
+    for (const h of ["claude", "gemini", "opencode"] as const) {
+      installLocalHarness(h, { home, gate: false });
+    }
+    expect(existsSync(join(home, ".claude/settings.json"))).toBe(true);
+    expect(existsSync(join(home, ".gemini/settings.json"))).toBe(true);
+    expect(existsSync(join(home, ".config/opencode/plugins/pocketdeck.js"))).toBe(true);
+
+    // Pre-existing file backup check
+    writeFileSync(join(home, ".claude/settings.json"), '{"keep":true}\n');
+    installLocalHarness("claude", { home, gate: true });
+    expect(JSON.parse(readFileSync(join(home, ".claude/settings.json"), "utf8")).keep).toBe(true);
+
+    for (const h of ["claude", "gemini", "opencode"] as const) {
+      uninstallLocalHarness(h, { home });
+    }
+    expect(existsSync(join(home, ".config/opencode/plugins/pocketdeck.js"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(home, ".gemini/settings.json"), "utf8"))).toEqual({});
+  });
+
+  test("gemini-hook.sh prints strictly valid JSON '{}' even when deckd is unreachable", async () => {
+    const script = join(import.meta.dir, "..", "hooks", "gemini-hook.sh");
+    const proc = Bun.spawn(["sh", script], {
+      stdin: new Response(JSON.stringify({ hookEventName: "AfterAgent", session_id: "t1", prompt_response: "hi" })),
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, POCKETDECK_URL: "http://127.0.0.1:1" },
+    });
+    const out = await new Response(proc.stdout).text();
+    const code = await proc.exited;
+    expect(code).toBe(0);
+    expect(JSON.parse(out.trim())).toEqual({});
+  });
+});

@@ -43,6 +43,8 @@ pd: PocketDeck command line                                 (docs/index.md, docs
   pd reboot linux|android|android-direct|uboot|bootloader
   pd deploy [manifest]               build + install the UI (pocketdeck-ui service)
   pd deckd [--install]               run deckd here / install the systemd user service
+  pd agents <status|install|install-remote|uninstall|test>
+                                     configure Claude Code, Gemini CLI, OpenCode (local & SSH)
   pd flash uboot [--yes]             U-Boot image to `boot` through LK fastboot (lk_image_check first)
 
 Flash writes ask for confirmation unless --yes. Wait for `healthy` (~60 s) between test reboots:
@@ -182,6 +184,9 @@ deploy) exec "$T/pocketjs-deploy.sh" "$@" ;;
 deckd)
 	if [ "${1:-}" = --install ]; then exec sh "$R/deckd/linux/install.sh"; fi
 	PATH=$HOME/.bun/bin:$PATH; cd "$R/deckd" && exec bun main.ts ;;
+
+agents)
+	PATH=$HOME/.bun/bin:$PATH; exec bun "$R/deckd/agents-setup.ts" "$@" ;;
 
 flash)
 	[ "${1:-}" = uboot ] || die "pd flash uboot [--yes]   (other partitions: see docs/install/)"

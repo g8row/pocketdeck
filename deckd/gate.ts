@@ -5,11 +5,13 @@
 // hook prints nothing, and Claude Code shows its normal prompt — a session is
 // never blocked for longer than the timeout.
 
-import { summarizeTool, toolName } from "./providers/claude.ts";
+import { summarizeTool, toolName } from "./providers/agents.ts";
+import { formatGateResponse, type HarnessId } from "./providers/harnesses.ts";
 
 export interface Pending {
   id: string;
   session: string;
+  harness: HarnessId;
   tool: string;
   /** Raw tool name (AskUserQuestion, ExitPlanMode, Bash…). */
   toolRaw: string;
@@ -47,13 +49,16 @@ export function hold(ev: Record<string, any>, timeoutMs: number, onChange: () =>
 /** hold(), plus the extra fields the tablet attached to its decision. */
 export function holdFull(ev: Record<string, any>, timeoutMs: number, onChange: () => void, now = Date.now()): Promise<{ d: Decision; extra?: Extra }> {
   return new Promise((resolve) => {
+    const rawTool = String(ev.tool_name ?? ev.tool?.name ?? "");
+    const rawInput = ev.tool_input ?? ev.tool?.input;
     const p: Pending = {
       id: `p${++n}`,
-      session: String(ev.session_id ?? ""),
-      tool: toolName(ev.tool_name),
-      toolRaw: String(ev.tool_name ?? ""),
-      input: ev.tool_input && typeof ev.tool_input === "object" ? ev.tool_input : {},
-      summary: summarizeTool(String(ev.tool_name ?? ""), ev.tool_input),
+      session: String(ev._sessionKey ?? ev.session_id ?? ev.sessionId ?? ""),
+      harness: (ev.harness ?? "claude") as HarnessId,
+      tool: toolName(rawTool),
+      toolRaw: rawTool,
+      input: rawInput && typeof rawInput === "object" ? rawInput : {},
+      summary: summarizeTool(rawTool, rawInput),
       expires: now + timeoutMs,
       resolve: () => {},
     };
@@ -105,12 +110,12 @@ export function dropSession(session: string): void {
 
 /** The hook's stdout for a decision (empty = fall back to the normal prompt). */
 export function hookResponse(d: Decision, extra?: Extra): string {
-  if (d === "timeout") return "";
-  const decision: Record<string, any> =
-    d === "allow" ? { behavior: "allow" } : { behavior: "deny", message: extra?.message ?? "Denied from the tablet." };
-  if (d === "allow" && extra?.updatedInput) decision.updatedInput = extra.updatedInput;
-  if (d === "allow" && extra?.updatedPermissions?.length) decision.updatedPermissions = extra.updatedPermissions;
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+  return formatGateResponse("claude", d, extra);
+}
+
+/** Harness-aware gate response (Claude Code, Gemini CLI, OpenCode, or generic). */
+export function gateResponse(harness: HarnessId, d: Decision, extra?: Extra): string {
+  return formatGateResponse(harness, d, extra);
 }
 
 /** Build the decision for a tablet answer. kind:

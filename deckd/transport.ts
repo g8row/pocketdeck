@@ -22,10 +22,14 @@ type Log = (...a: unknown[]) => void;
 // ---- adb ---------------------------------------------------------------------------
 
 let adbDevice = false;
+let adbEnabled = true;
 const hasAdb = !!Bun.which("adb");
 
 export async function keepAdbReverse(port: number, log: Log): Promise<void> {
-  if (!hasAdb) return;
+  if (!hasAdb || !adbEnabled) {
+    adbDevice = false;
+    return;
+  }
   const devs = (await $`adb devices`.quiet().nothrow()).stdout.toString();
   adbDevice = /\tdevice$/m.test(devs);
   if (!adbDevice) return;
@@ -38,8 +42,9 @@ export async function keepAdbReverse(port: number, log: Log): Promise<void> {
 
 // ---- ssh (mainline Linux on the tablet) ---------------------------------------------------
 
-const SSH_TARGET = env("SSH") ?? "root@172.16.42.1";
-const sshEnabled = SSH_TARGET !== "off" && SSH_TARGET !== "" && !!Bun.which("ssh");
+let sshTarget = env("SSH") ?? "root@172.16.42.1";
+const hasSsh = !!Bun.which("ssh");
+const isSshEnabled = () => sshTarget !== "off" && sshTarget !== "" && hasSsh;
 const CONTROL = join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `deckd-ssh-${process.getuid?.() ?? 0}.sock`);
 // the tablet is reflashed often: don't pin its host key (same as tools/tb.sh)
 const SSH_OPTS = [
@@ -58,7 +63,7 @@ let lastSshNote = "";
 /** `ssh -G` resolves aliases from ~/.ssh/config to the real host and port. */
 async function resolveTarget(): Promise<{ host: string; port: number } | null> {
   if (resolved) return resolved;
-  const r = await $`ssh -G ${SSH_TARGET}`.quiet().nothrow();
+  const r = await $`ssh -G ${sshTarget}`.quiet().nothrow();
   const out = r.stdout.toString();
   const host = /^hostname (\S+)/m.exec(out)?.[1];
   const port = Number(/^port (\d+)/m.exec(out)?.[1] ?? 22);
@@ -95,11 +100,14 @@ function probe(host: string, port: number, ms = 800): Promise<boolean> {
 }
 
 export async function keepSshTunnel(port: number, log: Log): Promise<void> {
-  if (!sshEnabled) return;
+  if (!isSshEnabled()) {
+    if (tunnel) closeTransports();
+    return;
+  }
   if (tunnel && tunnel.exitCode === null) return;
   if (tunnel) {
     tunnel = null;
-    if (tunnelUp) log(`ssh tunnel to ${SSH_TARGET} closed`);
+    if (tunnelUp) log(`ssh tunnel to ${sshTarget} closed`);
     tunnelUp = false;
   }
   const t = await resolveTarget();
@@ -114,7 +122,7 @@ export async function keepSshTunnel(port: number, log: Log): Promise<void> {
       "-o", "ControlMaster=yes",
       "-o", `ControlPath=${CONTROL}`,
       "-R", `${port}:127.0.0.1:${port}`,
-      SSH_TARGET,
+      sshTarget,
     ],
     { stdin: "ignore", stdout: "ignore", stderr: "pipe" },
   );
@@ -124,18 +132,48 @@ export async function keepSshTunnel(port: number, log: Log): Promise<void> {
   if (early === null) {
     tunnelUp = true;
     lastSshNote = "";
-    log(`ssh tunnel up: ${SSH_TARGET} 127.0.0.1:${port} → here`);
+    log(`ssh tunnel up: ${sshTarget} 127.0.0.1:${port} → here`);
     return;
   }
   const err = (await new Response(p.stderr).text()).trim().split("\n").pop() ?? `exit ${early}`;
-  if (err !== lastSshNote) log(`ssh tunnel to ${SSH_TARGET} failed: ${err}`);
+  if (err !== lastSshNote) log(`ssh tunnel to ${sshTarget} failed: ${err}`);
   lastSshNote = err;
   tunnel = null;
 }
 
-/** Stop the tunnel (deckd shutting down). */
+/** Stop the tunnel (deckd shutting down or reconfiguring). */
 export function closeTransports(): void {
-  tunnel?.kill();
+  try {
+    tunnel?.kill();
+  } catch {}
+  tunnel = null;
+  tunnelUp = false;
+}
+
+export function getTransportSettings(): { sshTarget: string; adbEnabled: boolean; hasSsh: boolean; hasAdb: boolean } {
+  return { sshTarget, adbEnabled, hasSsh, hasAdb };
+}
+
+export function configureTransports(opts: { sshTarget?: string; adbEnabled?: boolean }): void {
+  if (typeof opts.sshTarget === "string") {
+    const next = opts.sshTarget.trim();
+    if (next !== sshTarget) {
+      sshTarget = next;
+      resolved = null;
+      lastSshNote = "";
+      closeTransports();
+    }
+  }
+  if (typeof opts.adbEnabled === "boolean") {
+    adbEnabled = opts.adbEnabled;
+    if (!adbEnabled) adbDevice = false;
+  }
+}
+
+export function resetSshForReconnect(): void {
+  resolved = null;
+  lastSshNote = "";
+  closeTransports();
 }
 
 // ---- running things on the tablet ------------------------------------------------------------
@@ -150,7 +188,7 @@ export function tabletVia(): Via | null {
 
 async function sshRun(cmd: string): Promise<{ code: number; out: Buffer }> {
   // reuse the tunnel's connection when it's up; ssh falls back to a fresh one otherwise
-  const r = await $`ssh ${SSH_OPTS} -o ControlMaster=no -o ControlPath=${CONTROL} ${SSH_TARGET} ${cmd}`.quiet().nothrow();
+  const r = await $`ssh ${SSH_OPTS} -o ControlMaster=no -o ControlPath=${CONTROL} ${sshTarget} ${cmd}`.quiet().nothrow();
   return { code: r.exitCode, out: r.stdout };
 }
 

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import * as mpris from "../providers/mpris.ts";
 import { Bus } from "./dbus.ts";
-import type { Host, HostState, MemInfo, ScreenState } from "./types.ts";
+import type { CapabilityItem, Host, HostState, MemInfo, ScreenState } from "./types.ts";
 
 const has = (cmd: string) => !!Bun.which(cmd);
 const desktop = (process.env.XDG_CURRENT_DESKTOP ?? "").toUpperCase();
@@ -692,6 +692,31 @@ async function readState(): Promise<HostState | null> {
 
 const deName = isKDE ? "KDE" : isGNOME ? "GNOME" : desktop || "no desktop";
 
+async function capabilities(): Promise<CapabilityItem[]> {
+  const audio = has("wpctl") ? "PipeWire (wpctl)" : has("pactl") ? "PulseAudio (pactl)" : has("amixer") ? "ALSA (amixer)" : "";
+  const art = has("magick") ? "ImageMagick 7" : has("convert") ? "ImageMagick" : "";
+  const media = has("busctl") ? `MPRIS via busctl${art ? ` + ${art}` : " (no art scaler)"}` : "";
+  const shot = ["spectacle", "gnome-screenshot", "grim", "maim", "scrot", "import"].find(has) ?? "";
+  const bright = (await readBrightness().catch(() => null)) !== null;
+  const dnd = (await dndState().catch(() => null)) !== null;
+  const night = (await nightState().catch(() => null)) !== null;
+  const lockOk = has("loginctl") || has("qdbus6") || has("qdbus") || has("gdbus");
+  const hasSsh = has("ssh");
+  const hasAdb = has("adb");
+  return [
+    { id: "audio", label: "volume & mic", ok: !!audio, detail: audio || "no mixer found", ...(audio ? {} : { hint: "install wireplumber (wpctl) or pulseaudio-utils (pactl)" }) },
+    { id: "music", label: "media (mpris)", ok: !!media, detail: media || "busctl not found", ...(art ? {} : { hint: "install imagemagick for album cover art" }) },
+    { id: "caffeine", label: "caffeine", ok: canCaffeine(), detail: canCaffeine() ? "D-Bus ScreenSaver + systemd-inhibit" : "not available" },
+    { id: "dnd", label: "do not disturb", ok: dnd, detail: dnd ? `${deName} D-Bus` : `${deName} (unavailable)` },
+    { id: "nightlight", label: "night light", ok: night, detail: night ? `${deName} D-Bus` : `${deName} (unavailable)` },
+    { id: "brightness", label: "brightness", ok: bright, detail: bright ? "display backlight / DDC" : "no controllable backlight", ...(bright ? {} : { hint: "install brightnessctl or ddcutil for external monitors" }) },
+    { id: "lock", label: "lock screen", ok: lockOk, detail: lockOk ? "loginctl / ScreenSaver" : "not available" },
+    { id: "screenshot", label: "screenshot", ok: !!shot, detail: shot || "no screenshot tool", ...(shot ? {} : { hint: "install spectacle, grim, or maim" }) },
+    { id: "ssh", label: "tablet ssh", ok: hasSsh, detail: hasSsh ? "OpenSSH" : "ssh not found" },
+    { id: "adb", label: "tablet adb", ok: hasAdb, detail: hasAdb ? "adb available" : "optional (Android rollback)" },
+  ];
+}
+
 export const linux: Host = {
   name: `Linux (${deName}, ${wayland ? "Wayland" : process.env.DISPLAY ? "X11" : "headless"})`,
 
@@ -716,6 +741,7 @@ export const linux: Host = {
   readState,
 
   watch,
+  capabilities,
 
   actions: {
     "mic.toggle": () => toggleMute("source"),
@@ -781,6 +807,24 @@ export const linux: Host = {
   async openEditor(cwd, editor) {
     for (const c of editorCommand(editor)) if (launch([c, cwd], cwd)) return;
     await openFolder(cwd);
+  },
+  async openSshTerminal(sshHost, cwd) {
+    const q = cwd ? `'${cwd.replace(/'/g, "'\\''")}'` : "";
+    const remoteCmd = q ? `cd ${q} 2>/dev/null; exec \${SHELL:-/bin/sh} -l` : `exec \${SHELL:-/bin/sh} -l`;
+    openTerminal(process.env.HOME ?? "/", ["ssh", "-t", sshHost, remoteCmd]);
+  },
+  async openSshEditor(sshHost, cwd, editor) {
+    const cmds = editorCommand(editor);
+    const bin = cmds[0] ?? "code";
+    const remotePath = cwd || "/";
+    if (/^(code|code-insiders|codium|cursor|windsurf)$/.test(bin)) {
+      if (launch([bin, "--remote", `ssh-remote+${sshHost}`, remotePath])) return;
+    } else if (/^zed/.test(bin)) {
+      if (launch([bin, `ssh://${sshHost}${remotePath.startsWith("/") ? remotePath : `/${remotePath}`}`])) return;
+    }
+    const q = cwd ? `'${cwd.replace(/'/g, "'\\''")}'` : "";
+    const remoteCmd = q ? `cd ${q} 2>/dev/null; exec \${SHELL:-/bin/sh} -l` : `exec \${SHELL:-/bin/sh} -l`;
+    openTerminal(process.env.HOME ?? "/", ["ssh", "-t", sshHost, remoteCmd]);
   },
   openFolder,
   async focusClaude(cwd, sessionName) {

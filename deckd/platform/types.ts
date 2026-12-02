@@ -33,6 +33,15 @@ export interface HostState {
 
 export type Builtin = (args?: unknown) => Promise<unknown>;
 
+/** Diagnostic row for a host control / integration, shown in the Customizer. */
+export interface CapabilityItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+  hint?: string;
+}
+
 export interface Host {
   /** "macOS", "Linux (KDE, Wayland)"… for logs and Deck Studio. */
   name: string;
@@ -46,6 +55,10 @@ export interface Host {
   /** Call `changed` whenever something behind readState() may have changed outside deckd (volume keys, the
    *  desktop's own DND / Night Light switches), so tiles follow at once instead of at the next poll. */
   watch?(changed: () => void): void;
+  /** Report which OS controls and helper tools are ready on this machine. */
+  capabilities?(): Promise<CapabilityItem[]>;
+  /** Release OS resources (inhibits, caffeinate child) when deckd exits. */
+  cleanup?(): void;
   /** Builtin tile actions (vol.up, mic.toggle, lock…). */
   actions: Record<string, Builtin>;
   /** Descriptions of the builtins above, for Deck Studio's picker. */
@@ -67,10 +80,14 @@ export interface Host {
   /** A quiet "needs you" sound. */
   sound(): Promise<void>;
   copy(text: string): Promise<void>;
-  /** Session actions from the CLAUDE pane. */
+  /** Session actions from the AGENTS pane. */
   openTerminal(cwd: string): Promise<void>;
   openEditor(cwd: string, editor: string): Promise<void>;
   openFolder(cwd: string): Promise<void>;
-  /** Bring the Claude session to the front (sessionName helps find its window). */
+  /** Open a local terminal SSHed into a remote host at `cwd`. */
+  openSshTerminal?(sshHost: string, cwd: string): Promise<void>;
+  /** Open a remote folder over SSH in a supported editor (VS Code / Cursor / Zed). */
+  openSshEditor?(sshHost: string, cwd: string, editor: string): Promise<void>;
+  /** Bring the agent session to the front (sessionName helps find its window). */
   focusClaude(cwd: string, sessionName: string): Promise<void>;
 }

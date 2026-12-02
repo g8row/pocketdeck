@@ -16,7 +16,7 @@ describe("desk config", () => {
   test("defaults mirror config.ts tiles as builtin actions", () => {
     const d = defaultConfig();
     expect(d.tiles.find((t) => t.id === "mic.toggle")?.action).toEqual({ type: "builtin", id: "mic.toggle" });
-    expect(d.panes).toEqual(["board", "deck", "claude", "usage", "music", "settings"]);
+    expect(d.panes).toEqual(["board", "deck", "agents", "usage", "music", "settings"]);
   });
   test("normalize drops junk field by field", () => {
     const c = normalizeConfig({
@@ -32,14 +32,15 @@ describe("desk config", () => {
       ],
       claude: { approvalTimeoutSec: 999, sound: "yes" },
     });
-    expect(c.panes).toEqual(["claude", "board"]);
+    expect(c.panes).toEqual(["agents", "board"]);
     expect(c.accent).toBe(defaultConfig().accent);
     expect(c.tiles.map((t) => [t.id, t.color])).toEqual([
       ["build", "violet"],
       ["build-1", "zinc"],
     ]);
+    expect(c.agents.approvalTimeoutSec).toBe(25);
+    expect(c.agents.sound).toBe(false);
     expect(c.claude.approvalTimeoutSec).toBe(25);
-    expect(c.claude.sound).toBe(false);
     expect(() => normalizeConfig([])).toThrow();
   });
   test("tile layout fields: kept when valid, clamped or dropped when not", () => {
@@ -83,9 +84,9 @@ describe("desk config", () => {
     expect(r.error).toBeTruthy();
     expect(r.config.panes).toEqual(defaultConfig().panes);
   });
-  test("pre-redesign pane ids migrate: home → board, pulse/focus/system dropped, usage + settings added", () => {
+  test("pre-redesign pane ids migrate: home → board, claude → agents, pulse/focus/system dropped, usage + settings added", () => {
     const old = ["home", "claude", "deck", "music", "board", "system", "pulse", "focus"];
-    expect(migratePanes(old)).toEqual(["board", "claude", "usage", "deck", "music", "settings"]);
+    expect(migratePanes(old)).toEqual(["board", "agents", "usage", "deck", "music", "settings"]);
     expect(migratePanes(["home", "system"], 1)).toEqual(["board", "usage", "settings"]);
     expect(migratePanes(["music", "pulse"])).toEqual(["usage", "music", "settings"]);
     // only dropped ids: nothing left → normalize falls back to the defaults
@@ -94,14 +95,14 @@ describe("desk config", () => {
     expect(migratePanes(["board", "music"], 2)).toEqual(["board", "music"]);
     expect(normalizeConfig({ version: 2, panes: ["deck", "home", "music"] }).panes).toEqual(["deck", "board", "music"]);
   });
-  test("an old saved file loads migrated and saves as version 2", () => {
+  test("an old saved file loads migrated and saves as version 3", () => {
     const p = join(tmp(), "deck.config.json");
     writeFileSync(p, JSON.stringify({ version: 1, panes: ["home", "claude", "deck", "music", "board", "system"] }));
     const c = loadConfig(p).config;
-    expect(c.version).toBe(2);
-    expect(c.panes).toEqual(["board", "claude", "usage", "deck", "music", "settings"]);
+    expect(c.version).toBe(3);
+    expect(c.panes).toEqual(["board", "agents", "usage", "deck", "music", "settings"]);
     saveConfig(c, p);
-    expect(JSON.parse(readFileSync(p, "utf8")).version).toBe(2);
+    expect(JSON.parse(readFileSync(p, "utf8")).version).toBe(3);
     expect(loadConfig(p).config.panes).toEqual(c.panes);
   });
   test("layout state carries what the tablet needs", () => {
